@@ -91,7 +91,7 @@ def build_parser():
                        help=f"language of the recording (default: {DEFAULT_LANGUAGE}). "
                             f"this is the only setting about the audio; everything the "
                             f"tool writes about itself stays in english")
-    group.add_argument("--device", default=None, help="cuda / cpu (default: autodetect)")
+    group.add_argument("--device", default=None, help="cuda / mps / cpu (default: autodetect)")
     group.add_argument("--no-word-timestamps", action="store_true",
                        help="skip word timestamps: about 40%% faster, but speakers are "
                             "assigned per whole segment and boundaries suffer")
@@ -306,6 +306,11 @@ def main(argv=None):
         output_dir.mkdir(parents=True, exist_ok=True)
         write_output(state, output_dir, input_path.stem, args.drop_suspect, args.text_format)
         return 0
+
+    if args.device == "mps" and not args.rebuild_txt:
+        import torch
+        if not torch.backends.mps.is_available():
+            parser.exit(1, "Apple GPU acceleration is unavailable. Use --device cpu.\n")
 
     if args.device and args.device.split(":")[0] == "cuda" and not args.rebuild_txt:
         import torch

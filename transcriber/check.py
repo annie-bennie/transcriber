@@ -113,9 +113,12 @@ def collect(model_name="turbo", diarizen_python=None, *, diarize=True, dimension
         checks.append(line(FAIL, "torch", f"not importable ({type(e).__name__})",
                            "see docs/install.md — torch comes first, at 2.8.0"))
     else:
-        selected = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        from .compat import default_device
+        selected = device or default_device()
         try:
             target = torch.device(selected)
+            if target.type == "mps" and not torch.backends.mps.is_available():
+                raise RuntimeError("Apple GPU acceleration is unavailable")
             detail = f"{torch.__version__} — device: {target}"
             if target.type == "cuda":
                 free, total = torch.cuda.mem_get_info(target)

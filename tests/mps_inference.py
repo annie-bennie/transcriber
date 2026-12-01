@@ -42,6 +42,13 @@ def main(stage):
         row, = model.measure([audio], 16000)
         print(row)
         assert row and all(math.isfinite(row[k]) for k in ("arousal", "dominance", "valence"))
+    elif stage == "report":
+        state = json.loads((root / "report/speech.json").read_text())
+        for key in ("transcribe", "diarize", "analyze"):
+            assert state["stages"][key] == "done", key
+        assert state["diarization"] and "garden" in state["text"].lower()
+        assert any(seg.get("words") for seg in state["asr_segments"])
+        assert any(unit.get("arousal") is not None for unit in state["emotion_units"])
     else:
         raise ValueError(stage)
 

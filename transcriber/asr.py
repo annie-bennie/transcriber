@@ -118,7 +118,13 @@ class WhisperBackend:
         if self.model is None:
             log(f"loading whisper ({self.model_name})...")
             import whisper
-            self.model = whisper.load_model(self.model_name, device=self.device)
+            if self.device == "mps":
+                from .compat import prepare_whisper_mps
+                model = whisper.load_model(self.model_name, device="cpu")
+                prepare_whisper_mps(model)
+                self.model = model.to("mps")
+            else:
+                self.model = whisper.load_model(self.model_name, device=self.device)
             log(f"whisper loaded. {mem_snapshot()}")
         return self.model
 
@@ -133,8 +139,9 @@ class WhisperBackend:
         model = self.load()
         # verbose=False gives a progress bar, verbose=True prints every line with its
         # timecode — that shows which second of the recording things break on.
+        options = {"fp16": False} if self.device == "mps" else {}
         result = model.transcribe(audio, language=language, verbose=verbose,
-                                  word_timestamps=word_timestamps)
+                                  word_timestamps=word_timestamps, **options)
         segments = [
             _segment(i, seg["start"], seg["end"], seg["text"],
                      seg.get("no_speech_prob"), seg.get("avg_logprob"),

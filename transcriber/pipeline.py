@@ -17,7 +17,12 @@ from pathlib import Path
 from .analysis import analyze_units
 from .asr import DEFAULT_BACKEND, make_backend
 from .audio import decode_audio, voice_quality_available
-from .compat import allow_pyannote_checkpoints, from_pretrained, patch_torchaudio
+from .compat import (
+    allow_pyannote_checkpoints,
+    default_device,
+    from_pretrained,
+    patch_torchaudio,
+)
 from .config import (
     DEFAULT_EMBEDDING_MODEL,
     DEFAULT_LANGUAGE,
@@ -91,10 +96,8 @@ class Transcriber:
                  emotion_unit_target=EMOTION_UNIT_TARGET, voice_quality=False,
                  emotion_dimensions=True, emotion_dim_model=DEFAULT_EMOTION_DIM_MODEL,
                  asr_backend=DEFAULT_BACKEND, debug=False):
-        import torch
-
         self.debug = debug
-        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.device = device or default_device()
         self.model_name = model_name
         self.diarize = diarize
         self.num_speakers = num_speakers
