@@ -139,8 +139,9 @@ class WhisperBackend:
         model = self.load()
         # verbose=False gives a progress bar, verbose=True prints every line with its
         # timecode — that shows which second of the recording things break on.
+        options = {"fp16": False} if self.device == "mps" else {}
         result = model.transcribe(audio, language=language, verbose=verbose,
-                                  word_timestamps=word_timestamps)
+                                  word_timestamps=word_timestamps, **options)
         segments = [
             _segment(i, seg["start"], seg["end"], seg["text"],
                      seg.get("no_speech_prob"), seg.get("avg_logprob"),
