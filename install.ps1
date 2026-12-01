@@ -103,5 +103,9 @@ Write-Host ""
 $ErrorActionPreference = "Continue"
 Invoke-InstallStep $py @("transcribe.py", "--check")
 Write-Host ""
-Write-Host "done. to use it:"
-Write-Host "  & `"$py`" transcribe.py `"meeting.mp4`" --language ru"
+Write-Host "ready. replace meeting.mp4 with the path to your recording and run:"
+if ($Venv -eq ".venv" -and -not $env:TRANSCRIBE_PYTHON) {
+    Write-Host '  .\transcribe.bat "meeting.mp4" --language ru'
+} else {
+    Write-Host "  & `"$py`" transcribe.py `"meeting.mp4`" --language ru"
+}

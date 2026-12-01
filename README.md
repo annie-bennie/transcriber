@@ -25,8 +25,9 @@ the example uses a russian recording. replace `class.mp4` with your file and
 .\transcribe.bat "class.mp4" --language ru
 ```
 
-if powershell says running scripts is disabled, follow the
-[manual installation](docs/install.md#manual-installation).
+if powershell says `running scripts is disabled`, keep the current policy and use
+the [manual windows installation](docs/install.md#manual-installation). it calls the
+environment's `python.exe` directly and works with the v0.6.0 source zip.
 
 **linux**
 
