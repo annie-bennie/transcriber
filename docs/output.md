@@ -2,6 +2,16 @@
 
 [← back to readme](../README.md)
 
+for a recording named `audio.mp4`, open the txt with the recording's name first.
+the files in the `transcripts` folder serve different purposes:
+
+| file | when to open it |
+|---|---|
+| `audio_speakers.txt` | read the transcript with speakers, timestamps and measurements. if no speakers were identified, open `audio.txt`. |
+| `audio_lecture.txt` | read paragraphs grouped by speaker. created with `--format lecture`. |
+| `audio.json` | keep this for resuming a run or exporting another text format. it contains the recognised words, speaker labels and analysis. |
+| `transcribe_log_YYYYMMDD_HHMMSS.txt` | troubleshoot a run. the timestamp identifies the session, and the log records the device, progress and errors. |
+
 each file produces `<name>.json` and a txt drawn from it. the txt is a view: everything in
 it can be redrawn from the json with `--rebuild-txt`, so nothing is stored only in that
 format.
