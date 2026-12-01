@@ -7,6 +7,13 @@ voice embedding model failed on a missing torchaudio attribute.
 """
 
 
+def default_device():
+    import torch
+    if torch.cuda.is_available():
+        return "cuda"
+    return "mps" if torch.backends.mps.is_available() else "cpu"
+
+
 def prepare_whisper_mps(model):
     """Keep the sparse head lookup and the float64 CPU time alignment off MPS."""
     from whisper import timing

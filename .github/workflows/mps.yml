@@ -28,5 +28,7 @@ jobs:
         run: python tests/mps_inference.py emotion
       - name: Transcribe with all three stages
         run: |
-          transcribe "$RUNNER_TEMP/speech.aiff" --device mps --language en --output-dir "$RUNNER_TEMP/report"
+          transcribe --check | grep 'device: mps'
+          transcribe "$RUNNER_TEMP/speech.aiff" --language en --output-dir "$RUNNER_TEMP/report" | tee "$RUNNER_TEMP/run.log"
+          grep 'diarization done on mps' "$RUNNER_TEMP/run.log"
           python tests/mps_inference.py report
