@@ -1,0 +1,37 @@
+name: Homebrew installation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['Formula/**', '.github/workflows/homebrew.yml']
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: macos-15
+    timeout-minutes: 50
+    env:
+      PYTORCH_ENABLE_MPS_FALLBACK: "0"
+    steps:
+      - name: Install from the public tap
+        run: |
+          brew tap annie-bennie/transcriber https://github.com/annie-bennie/transcriber.git
+          brew install annie-bennie/transcriber/transcriber
+          brew test annie-bennie/transcriber/transcriber
+      - name: Transcribe on the default device
+        working-directory: ${{ runner.temp }}
+        run: |
+          transcribe --check | grep 'device: mps'
+          say -o speech.aiff "The garden is full of flowers. Today we are learning about the garden."
+          transcribe speech.aiff --language en --output-dir report | tee run.log
+          grep 'diarization done on mps' run.log
+          transcribe report/speech.json --format lecture
+          grep -iq garden report/speech_lecture.txt
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          state = json.loads(Path("report/speech.json").read_text())
+          assert all(state["stages"][key] == "done" for key in ("transcribe", "diarize", "analyze"))
+          assert state["diarization"] and any(s["words"] for s in state["asr_segments"])
+          assert any(u.get("arousal") is not None for u in state["emotion_units"])
+          PY
