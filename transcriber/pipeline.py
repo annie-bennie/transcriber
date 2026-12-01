@@ -32,7 +32,7 @@ from .config import (
 )
 from .emotion import DEFAULT_EMOTION_DIM_MODEL, DimensionalEmotion
 from .logging import Progress, log, mem_snapshot, software_versions
-from .render import write_output
+from .render import format_time, write_output
 from .speakers import (
     build_emotion_units,
     build_segments,
@@ -603,8 +603,8 @@ class Transcriber:
         log(f"  decoding audio... {mem_snapshot()}")
         audio = decode_audio(media_path)
         state["source"]["duration_sec"] = round(audio.shape[-1] / SAMPLE_RATE, 2)
-        log(f"    audio in memory: {audio.shape[-1] / SAMPLE_RATE / 60:.0f} min "
-            f"({audio.nbytes / 2**20:.0f} MB). {mem_snapshot()}")
+        log(f"  recording duration: {format_time(state['source']['duration_sec'])}")
+        log(f"    audio in memory: {audio.nbytes / 2**20:.0f} MB. {mem_snapshot()}")
 
         if keep_audio:
             import soundfile as sf
