@@ -1,0 +1,28 @@
+name: Apple GPU model checks
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  inference:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      PYTORCH_ENABLE_MPS_FALLBACK: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install and synthesize speech
+        id: setup
+        run: |
+          python -m pip install .
+          say -o "$RUNNER_TEMP/speech.aiff" "The garden is full of flowers. Today we are learning about the garden."
+      - name: Whisper with word timestamps
+        run: python tests/mps_inference.py whisper
+      - name: DiariZen speaker turns
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: python tests/mps_inference.py diarizen
+      - name: Dimensional emotion measurements
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: python tests/mps_inference.py emotion
