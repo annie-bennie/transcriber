@@ -7,6 +7,25 @@ voice embedding model failed on a missing torchaudio attribute.
 """
 
 
+def prepare_whisper_mps(model):
+    """Keep the sparse head lookup and the float64 CPU time alignment off MPS."""
+    from whisper import timing
+
+    heads = model.alignment_heads
+    del model.alignment_heads
+    model.alignment_heads = heads  # ordinary CPU attribute, outside Module.to()
+
+    if timing.dtw is not _whisper_dtw:
+        _whisper_dtw.original = timing.dtw
+        timing.dtw = _whisper_dtw
+
+
+def _whisper_dtw(matrix):
+    if matrix.device.type == "mps":
+        matrix = matrix.cpu()
+    return _whisper_dtw.original(matrix)
+
+
 def patch_torchaudio():
     """Restore two names pyannote still imports and torchaudio no longer provides.
 

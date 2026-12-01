@@ -26,3 +26,7 @@ jobs:
       - name: Dimensional emotion measurements
         if: "!cancelled() && steps.setup.outcome == 'success'"
         run: python tests/mps_inference.py emotion
+      - name: Transcribe with all three stages
+        run: |
+          transcribe "$RUNNER_TEMP/speech.aiff" --device mps --language en --output-dir "$RUNNER_TEMP/report"
+          python tests/mps_inference.py report

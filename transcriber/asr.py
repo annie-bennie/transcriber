@@ -118,7 +118,13 @@ class WhisperBackend:
         if self.model is None:
             log(f"loading whisper ({self.model_name})...")
             import whisper
-            self.model = whisper.load_model(self.model_name, device=self.device)
+            if self.device == "mps":
+                from .compat import prepare_whisper_mps
+                model = whisper.load_model(self.model_name, device="cpu")
+                prepare_whisper_mps(model)
+                self.model = model.to("mps")
+            else:
+                self.model = whisper.load_model(self.model_name, device=self.device)
             log(f"whisper loaded. {mem_snapshot()}")
         return self.model
 
