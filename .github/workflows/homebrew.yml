@@ -1,5 +1,6 @@
 name: Homebrew installation
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [main]
@@ -15,11 +16,14 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 50
     env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
       PYTORCH_ENABLE_MPS_FALLBACK: "0"
     steps:
+      - uses: actions/checkout@v4
       - name: Install from the public tap
         run: |
           brew tap annie-bennie/transcriber https://github.com/annie-bennie/transcriber.git
+          cmp Formula/transcriber.rb "$(brew --repository annie-bennie/transcriber)/Formula/transcriber.rb"
           brew install annie-bennie/transcriber/transcriber
           brew test annie-bennie/transcriber/transcriber
       - name: Transcribe and verify both text formats

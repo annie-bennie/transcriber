@@ -4,13 +4,22 @@ on:
   push:
     tags: ['v*']
 
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  publish:
+  draft:
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -18,16 +27,57 @@ jobs:
         shell: python
         run: |
           import os
+          import re
+          import subprocess
           import tomllib
           from pathlib import Path
           version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
           if os.environ["GITHUB_REF_NAME"] != f"v{version}":
               raise SystemExit("tag must match the package version")
+          formula = Path("Formula/transcriber.rb").read_text()
+          source = re.search(r'/archive/([0-9a-f]{40})\.tar\.gz"', formula)
+          if not source or f'version "{version}"' not in formula:
+              raise SystemExit("update the Homebrew source and version before tagging")
+          subprocess.run(["git", "diff", "--exit-code", source[1], "HEAD", "--",
+                          "transcriber", "pyproject.toml", "requirements.txt"], check=True)
       - run: python -m pip wheel --no-deps . -w dist
-      - name: Publish the tagged source and wheel
+      - name: Prepare a draft and attach the wheel
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.whl --verify-tag \
-            --title "transcriber $GITHUB_REF_NAME" \
-            --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+          tag="$GITHUB_REF_NAME"
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            test "$draft" = true
+          else
+            gh release create "$tag" --draft --verify-tag --target "$GITHUB_SHA" \
+              --title "transcriber $tag" --notes-file "docs/releases/$tag.md"
+          fi
+          gh release upload "$tag" dist/*.whl --clobber
+
+  tests:
+    needs: draft
+    uses: ./.github/workflows/tests.yml
+
+  mps:
+    needs: draft
+    uses: ./.github/workflows/mps.yml
+
+  homebrew:
+    needs: draft
+    uses: ./.github/workflows/homebrew.yml
+
+  publish:
+    needs: [draft, tests, mps, homebrew]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the checked tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags origin "$GITHUB_REF"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+          gh release edit "$GITHUB_REF_NAME" --draft=false
