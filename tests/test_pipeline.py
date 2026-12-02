@@ -755,5 +755,13 @@ check("nothing anywhere is None, not a guess",
       interpreter(None, environ={}, exists=never, importable=lambda name: False), None)
 
 print()
+from transcriber.browser import progress
+
+check("live whisper phrase", progress("[00:00.000 --> 00:03.500]  hello"),
+      {"end": "00:03.500", "text": "hello"})
+check("browser recording duration", progress("[  1.2s]   recording duration: 01:30"),
+      {"recording duration": "01:30"})
+check("browser ignores other logs", progress("unrelated"), None)
+
 print("ALL PASSED" if ok else "FAILURES PRESENT")
 raise SystemExit(0 if ok else 1)

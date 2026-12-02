@@ -60,6 +60,29 @@ when the run finishes, open the `transcripts` folder next to your recording.
 `class_speakers.txt` is the transcript (`class.txt` if no speakers were found).
 `class.json` is the saved result you can draw other text formats from.
 
+## in a browser
+
+available from `main` on Windows, macOS and Linux. once installed, run
+
+```sh
+transcribe --ui
+```
+
+from a checkout, use `python transcribe.py --ui` with the project's python.
+leave the terminal open. if the browser doesn't open, copy the local address
+printed there. press Ctrl+C in the terminal when you're done.
+
+the interface is in russian. pick a recording, its language and a text format.
+device selection is automatic unless you choose CPU. phrases appear as Whisper
+processes the file. speaker labels and formatting come at the end. this works
+with saved recordings only. you can also open a saved JSON to change the text
+format without running the models again.
+
+the recording stays on your computer. allow space for a temporary copy and
+the first model downloads. each run gets its own folder under `~/Transcripts`
+(change it with `--ui --output-dir PATH`). open the finished text in the
+browser or download a copy of the TXT or JSON.
+
 ## install from the wheel
 
 with python 3.10–3.12 installed, create an environment in a folder of your choice.
