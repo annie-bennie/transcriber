@@ -8,6 +8,10 @@ permissions:
   contents: read
 jobs:
   install:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [mps, cpu]
     runs-on: macos-26
     timeout-minutes: 50
     env:
@@ -18,13 +22,21 @@ jobs:
           brew tap annie-bennie/transcriber https://github.com/annie-bennie/transcriber.git
           brew install annie-bennie/transcriber/transcriber
           brew test annie-bennie/transcriber/transcriber
-      - name: Transcribe on the default device
+      - name: Transcribe and verify both text formats
+        shell: bash
+        env:
+          DEVICE: ${{ matrix.device }}
         working-directory: ${{ runner.temp }}
         run: |
-          transcribe --check | grep 'device: mps'
+          # Exercise GPU autodetection and the explicit CPU override independently.
+          set --
+          if [ "$DEVICE" = cpu ]; then set -- --device cpu; fi
+          transcribe --check "$@" | grep "device: $DEVICE"
           say -o speech.aiff "The garden is full of flowers. Today we are learning about the garden."
-          transcribe speech.aiff --language en --output-dir report | tee run.log
-          grep 'diarization done on mps' run.log
+          transcribe speech.aiff "$@" --language en --output-dir report | tee run.log
+          grep "device: $DEVICE" run.log
+          grep "diarization done on $DEVICE" run.log
+          grep -iq garden report/speech_speakers.txt
           transcribe report/speech.json --format lecture
           grep -iq garden report/speech_lecture.txt
           python3 - <<'PY'
