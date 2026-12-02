@@ -68,6 +68,7 @@ def build_parser():
     parser.add_argument("input", nargs="?",
                         help="media file, a folder to walk, or a url — a single video or "
                              "a whole playlist (needs yt-dlp)")
+    parser.add_argument("--ui", action="store_true", help="open the local browser interface")
     parser.add_argument("--check", action="store_true",
                         help="report whether this machine is ready to run — interpreter, "
                              "torch and the card, ffmpeg, models already downloaded, disk, "
@@ -271,6 +272,10 @@ def run_from_url(args, output_dir: Path) -> int:
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.ui:
+        from .browser import serve
+        return serve(args.output_dir)
 
     if args.check:
         # before anything heavy: this is the question "will a run work here at all"

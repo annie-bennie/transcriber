@@ -1,0 +1,174 @@
+"""Loopback-only browser UI. Each upload runs the ordinary CLI in its own process."""
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import webbrowser
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlsplit
+
+from .config import MEDIA_EXTS
+from .render import write_output
+from .state import load_state, rebuild_derived
+
+
+def progress(line):
+    phrase = re.match(r"^\[([\d:.]+) --> ([\d:.]+)\]\s*(.*)", line)
+    if phrase:
+        return {"end": phrase[2], "text": phrase[3]}
+    for key in ("device", "recording duration"):
+        match = re.search(rf"\]\s+{key}: (\S+)", line)
+        if match:
+            return {key: match[1]}
+    for marker, stage in (
+        ("loading whisper", "Загрузка Whisper"),
+        ("whisper loaded", "Распознавание речи"),
+        ("whisper done:", "Разделение спикеров"),
+        ("labelling speakers", "Разметка текста"),
+        ("measuring:", "Анализ речи"),
+    ):
+        if marker in line:
+            return {"stage": stage}
+    return None
+
+
+def process(source, folder, options, emit):
+    layout = options["format"][0]
+    if source.suffix == ".json":
+        state = load_state(source)
+        if not state or not (state["segments"] or rebuild_derived(state)):
+            raise ValueError("В JSON нет расшифровки.")
+        write_output(state, folder, source.stem, text_format=layout)
+        shutil.copyfile(source, folder / source.name)
+    else:
+        args = [sys.executable, "-u", "-c",
+                "from transcriber.cli import run; raise SystemExit(run())",
+                str(source), "--output-dir", str(folder), "--debug",
+                "--language", options["language"][0], "--format", layout]
+        if options["device"][0] == "cpu":
+            args.extend(["--device", "cpu"])
+        if layout == "lecture":
+            args.append("--no-emotion")
+        tail = deque(maxlen=8)
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              cwd=Path(__file__).resolve().parent.parent,
+                              encoding="utf-8", errors="replace",
+                              env={**os.environ, "PYTHONIOENCODING": "utf-8"}) as worker:
+            for line in worker.stdout:
+                tail.append(line.strip())
+                event = progress(line.strip())
+                if event:
+                    emit(event)
+            if worker.wait():
+                raise RuntimeError("\n".join(tail))
+    suffix = "_lecture" if layout == "lecture" else "_speakers"
+    report = folder / f"{source.stem}{suffix}.txt"
+    if layout == "detailed" and not report.exists():
+        report = folder / f"{source.stem}.txt"
+    checkpoint = folder / f"{source.stem}.json"
+    if not report.exists() or not checkpoint.exists():
+        raise RuntimeError("Результат не сохранён. Проверьте журнал в папке результатов.")
+    return report, checkpoint
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass  # the URL contains the session key
+
+    def headers_for(self, mime, filename=None):
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        if filename:
+            self.send_header("Content-Disposition",
+                             f"attachment; filename*=UTF-8''{quote(filename)}")
+        self.end_headers()
+
+    def do_GET(self):
+        if self.path == self.server.route:
+            self.headers_for("text/html; charset=utf-8")
+            self.wfile.write(Path(__file__).with_name("browser.html").read_bytes())
+        elif self.path in self.server.files:
+            path = self.server.files[self.path]
+            self.headers_for("application/octet-stream", path.name)
+            with path.open("rb") as stream:
+                shutil.copyfileobj(stream, self.wfile)
+        else:
+            self.send_error(404)
+
+    def emit(self, event):
+        try:
+            self.wfile.write((json.dumps(event) + "\n").encode())
+            self.wfile.flush()
+        except OSError:
+            pass  # finish saving the result even if the tab closes
+
+    def do_POST(self):
+        url = urlsplit(self.path)
+        if url.path != self.server.route or self.headers.get("Origin") != self.server.origin:
+            self.send_error(403)
+            return
+        if not self.server.busy.acquire(blocking=False):
+            self.send_error(409)
+            return
+        try:
+            self.headers_for("application/x-ndjson")
+            options = parse_qs(url.query)
+            name = Path(options["name"][0])
+            suffix = name.suffix.lower()
+            size = int(self.headers["Content-Length"])
+            if (suffix not in MEDIA_EXTS | {".json"} or size <= 0
+                    or options["format"][0] not in ("lecture", "detailed")
+                    or not re.fullmatch("[a-z]{2,3}", options["language"][0])):
+                raise ValueError("Проверьте формат файла и код языка.")
+            stem = re.sub(r"[^\w .-]", "_", name.stem)[:55].strip(" .") or "audio"
+            folder = Path(tempfile.mkdtemp(prefix=stem + "-", dir=self.server.output))
+            with tempfile.TemporaryDirectory() as tmp:
+                source = Path(tmp) / (stem + suffix)
+                with source.open("wb") as stream:
+                    while size:
+                        block = self.rfile.read(min(size, 1024 * 1024))
+                        if not block:
+                            raise ValueError("Передача файла прервалась.")
+                        stream.write(block)
+                        size -= len(block)
+                self.emit({"stage": "Подготовка", "folder": str(folder)})
+                report, checkpoint = process(source, folder, options, self.emit)
+            links = {}
+            for key, path in (("txt", report), ("json", checkpoint)):
+                link = self.server.route + secrets.token_urlsafe(16)
+                self.server.files[link] = path
+                links[key] = link
+            self.emit({"result": report.read_text(encoding="utf-8"), **links})
+        except Exception as exc:
+            self.emit({"error": str(exc) or "Не удалось получить текст."})
+        finally:
+            self.server.busy.release()
+
+
+def serve(output_dir=None):
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        server.output = Path(output_dir or Path.home() / "Transcripts").resolve()
+        server.output.mkdir(parents=True, exist_ok=True)
+        server.busy = threading.Lock()
+        server.files = {}
+        server.route = "/" + secrets.token_urlsafe(24) + "/"
+        server.origin = f"http://127.0.0.1:{server.server_port}"
+        address = server.origin + server.route
+        print(f"open {address} in your browser. press Ctrl+C to stop.", flush=True)
+        webbrowser.open(address)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+    return 0
