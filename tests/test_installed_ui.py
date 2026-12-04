@@ -1,0 +1,77 @@
+"""Exercise the native launcher and browser in the disposable CI environment."""
+import json
+import os
+import socket
+import subprocess
+import sys
+import sysconfig
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+
+def verify(folder):
+    url_file = folder / "browser-url"
+    # Desktop launch services need not inherit shell variables. Capture the URL
+    # at the default-browser handoff inside the installed interpreter instead.
+    hook = Path(sysconfig.get_path("purelib")) / "transcriber_ui_test.pth"
+    assert sys.prefix != sys.base_prefix and not hook.exists()
+    hook.write_text("import webbrowser, pathlib; webbrowser.open = lambda url: "
+                    f"pathlib.Path({ascii(str(url_file))}).write_text(url)\n",
+                    encoding="ascii")
+    try:
+        launcher = Path(subprocess.check_output(
+            ["transcribe", "--install-shortcut"], text=True).strip())
+        assert launcher.exists(), launcher
+        if sys.platform == "win32":
+            os.startfile(launcher)
+        elif sys.platform == "darwin":
+            subprocess.run(["open", str(launcher)], check=True)
+        else:
+            subprocess.run(["gio", "launch", str(launcher)], check=True)
+        deadline = time.monotonic() + 45
+        while not url_file.exists() or not url_file.stat().st_size:
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"No browser opened by {launcher}")
+            time.sleep(.2)
+        url = url_file.read_text()
+    finally:
+        hook.unlink()
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page()
+        page.goto(url)
+        try:
+            state = {"source": {"name": "example.wav"}, "stages": {"transcribe": "done"},
+                     "speakers": ["A"], "segments": [{"id": 0, "start": 0, "end": 1,
+                                                      "speaker": "A", "text": "Привет."}]}
+            page.locator("#file").set_input_files({
+                "name": "example.json", "mimeType": "application/json",
+                "buffer": json.dumps(state).encode(),
+            })
+            page.locator("#start").click()
+            with page.expect_download() as downloaded:
+                page.locator("#txt").click()
+            assert downloaded.value.path().read_text(encoding="utf-8") == "A: Привет.\n"
+        finally:
+            page.locator("#quit").click()
+            page.get_by_text("Программа завершена.", exact=False).wait_for()
+        browser.close()
+    address = urlsplit(url)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection((address.hostname, address.port), timeout=1):
+                time.sleep(.1)
+        except ConnectionRefusedError:
+            return
+    raise AssertionError("The launcher server is still listening")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as temp:
+        verify(Path(temp))
