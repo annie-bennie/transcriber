@@ -36,6 +36,12 @@ nav{margin:16px 0}
 <h1>Расшифровка записи</h1>
 <form id="form">
 <fieldset id="settings">
+<label>Источник<select id="sourceType">
+<option value="file">Файл · аудио, видео или сохранённый JSON</option>
+<option value="youtube">YouTube · ссылка на видео</option>
+</select></label>
+<label id="urlBox" hidden>Ссылка на видео YouTube
+<input type="url" id="youtube" placeholder="https://www.youtube.com/watch?v=…"></label>
 <label id="drop"><strong id="filename">Выберите файл или перетащите его сюда</strong>
 <small>Аудио, видео или JSON из Transcriber</small><input id="file" type="file" required></label>
 <div class="row">
@@ -70,7 +76,11 @@ const el = id => document.getElementById(id);
 const file = el('file'), lang = el('lang'), device = el('device');
 const bar = el('bar'), stage = el('stage'), preview = el('preview');
 function configure() {
-  const name = file.files[0]?.name || '';
+  const online = el('sourceType').value === 'youtube';
+  el('drop').hidden = file.disabled = online;
+  el('urlBox').hidden = el('youtube').disabled = !online;
+  el('youtube').required = online;
+  const name = !online && file.files[0]?.name || '';
   const saved = name.toLowerCase().endsWith('.json');
   el('filename').textContent = name || 'Выберите файл или перетащите его сюда';
   device.disabled = lang.disabled = saved;
@@ -80,7 +90,7 @@ function configure() {
   el('hint').textContent = saved ? 'Без повторного распознавания.' :
     'При первом запуске потребуется скачать модели.';
 }
-file.onchange = lang.onchange = configure;
+file.onchange = lang.onchange = el('sourceType').onchange = configure;
 configure();
 el('quit').onclick = async () => {
   try {
@@ -98,18 +108,20 @@ function seconds(time) {
 
 el('form').onsubmit = async event => {
   event.preventDefault();
-  const source = file.files[0];
+  const online = el('sourceType').value === 'youtube';
+  const source = online ? null : file.files[0];
   el('quit').disabled = true;
   const query = new URLSearchParams({
-    name: source.name, language: lang.disabled ? 'ru' : lang.value || el('code').value,
+    language: lang.disabled ? 'ru' : lang.value || el('code').value,
     device: device.value, format: el('layout').value
   });
+  query.set(online ? 'youtube' : 'name', online ? el('youtube').value.trim() : source.name);
   el('draft').hidden = lang.disabled;
   el('settings').disabled = el('links').hidden = true;
   el('panel').hidden = bar.hidden = false;
   bar.removeAttribute('value');
   preview.textContent = el('folder').textContent = '';
-  stage.textContent = 'Чтение файла';
+  stage.textContent = online ? 'Подключение к YouTube' : 'Чтение файла';
   const started = Date.now();
   let stageStart = started;
   const clock = seconds => new Date(seconds * 1000).toISOString().slice(11,19);
@@ -121,7 +133,7 @@ el('form').onsubmit = async event => {
   tick();
   const timer = setInterval(tick, 1000);
   el('details').textContent = '';
-  el('info').textContent = source.name;
+  el('info').textContent = online ? 'YouTube' : source.name;
   let duration = 0;
   function update(data) {
     if (data.reset) preview.textContent = '';

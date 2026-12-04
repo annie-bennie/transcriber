@@ -756,7 +756,13 @@ check("nothing anywhere is None, not a guess",
       interpreter(None, environ={}, exists=never, importable=lambda name: False), None)
 
 print()
-from transcriber.browser import progress
+from transcriber.browser import progress, youtube_video
+
+check("youtube short link is normalised to a single video",
+      youtube_video("https://youtu.be/BaW_jenozKc?list=unused"),
+      "https://www.youtube.com/watch?v=BaW_jenozKc")
+check("browser accepts only YouTube video URLs",
+      _raises(lambda: youtube_video("http://localhost/watch?v=BaW_jenozKc"), ValueError), True)
 
 check("live whisper phrase", progress("[00:00.000 --> 00:03.500]  hello"),
       {"end": "00:03.500", "text": "hello"})

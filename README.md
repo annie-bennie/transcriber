@@ -80,7 +80,7 @@ Linux application menu. the shortcut uses this exact installation, so recreate
 it if you move the project or environment. use the button at the bottom of the
 page to stop the local server. closing the tab alone leaves it running.
 
-the interface is in russian. pick a recording, its language and a text format.
+the interface is in russian. pick an audio or video file, or paste a YouTube video link. choose the language and text format.
 device selection is automatic unless you choose CPU. phrases appear as Whisper
 processes the file. the page shows the current position in the recording.
 stages that don't report a total show elapsed time without a percentage.
@@ -208,7 +208,7 @@ interface for anything downstream.
 | emotion | [audeering MSP-Dim](https://huggingface.co/audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim) — arousal, dominance, valence |
 | loudness, pitch, dialogue statistics | arithmetic over the waveform, no models |
 | voice quality (optional) | [praat](https://github.com/YannickJadoul/Parselmouth) — jitter, shimmer, HNR |
-| input from a url (optional) | [yt-dlp](https://github.com/yt-dlp/yt-dlp) — one video or a playlist, audio only |
+| input from a url | [yt-dlp](https://github.com/yt-dlp/yt-dlp) — one video or a playlist, audio only |
 
 emotion is three numbers rather than a label. a label answers "what was that"; the numbers
 answer "how did this person change", and only the second question survives being asked

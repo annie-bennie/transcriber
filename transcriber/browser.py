@@ -19,6 +19,23 @@ from .render import write_output
 from .state import load_state, rebuild_derived
 
 
+def youtube_video(link):
+    url = urlsplit(link.strip())
+    parts = url.path.strip("/").split("/")
+    if url.scheme in ("https", "http"):
+        if url.hostname == "youtu.be" and len(parts) == 1:
+            video = parts[0]
+        elif url.hostname in ("www.youtube.com", "youtube.com", "m.youtube.com"):
+            video = (parse_qs(url.query).get("v", [""])[0] if parts == ["watch"]
+                     else parts[1] if len(parts) == 2 and parts[0] in ("shorts", "live")
+                     else "")
+        else:
+            video = ""
+        if re.fullmatch(r"[a-zA-Z0-9_-]{11}", video):
+            return "https://www.youtube.com/watch?v=" + video
+    raise ValueError("Введите ссылку на отдельное видео YouTube.")
+
+
 def progress(line):
     if "retrying recognition on cpu" in line:
         return {"stage": "Слишком много слов для длительности записи. Повтор на CPU",
@@ -150,10 +167,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.headers_for("application/x-ndjson")
             options = parse_qs(url.query)
-            name = Path(options["name"][0])
+            link = youtube_video(options["youtube"][0]) if "youtube" in options else None
+            name = Path("YouTube") if link else Path(options["name"][0])
             suffix = name.suffix.lower()
-            size = int(self.headers["Content-Length"])
-            if (suffix not in MEDIA_EXTS | {".json"} or size <= 0
+            size = int(self.headers.get("Content-Length", 0))
+            if ((not link and (suffix not in MEDIA_EXTS | {".json"} or size <= 0))
                     or options["format"][0] not in ("lecture", "detailed")
                     or not re.fullmatch("[a-z]{2,3}", options["language"][0])):
                 raise ValueError("Проверьте формат файла и код языка.")
@@ -161,20 +179,15 @@ class Handler(BaseHTTPRequestHandler):
             folder = Path(tempfile.mkdtemp(prefix=stem + "-", dir=self.server.output))
             with tempfile.TemporaryDirectory() as tmp:
                 source = Path(tmp) / (stem + suffix)
-                with source.open("wb") as stream:
-                    total = size
-                    reported = -5
-                    while size:
-                        block = self.rfile.read(min(size, 1024 * 1024))
-                        if not block:
-                            raise ValueError("Передача файла прервалась.")
-                        stream.write(block)
-                        size -= len(block)
-                        percent = (total - size) * 100 // total
-                        if percent >= reported + 5 or not size:
-                            self.emit({"stage": "Копирование файла", "done": total - size,
-                                       "total": total})
-                            reported = percent
+                if link:
+                    from .sources import fetch_one
+                    self.emit({"stage": "Загрузка аудио с YouTube", "folder": str(folder)})
+                    source = fetch_one({"url": link, "title": "YouTube"}, Path(tmp))
+                    if not source:
+                        raise ValueError("YouTube не предоставил аудио. Проверьте доступ "
+                                         "к видео или выберите скачанный файл.")
+                else:
+                    self.copy_upload(source, size)
                 self.emit({"stage": "Подготовка", "folder": str(folder)})
                 if suffix == ".json":
                     self.emit({"stage": "Форматирование сохранённого текста"})
@@ -189,6 +202,22 @@ class Handler(BaseHTTPRequestHandler):
             self.emit({"error": str(exc) or "Не удалось получить текст."})
         finally:
             self.server.busy.release()
+
+    def copy_upload(self, source, size):
+        total = size
+        reported = -5
+        with source.open("wb") as stream:
+            while size:
+                block = self.rfile.read(min(size, 1024 * 1024))
+                if not block:
+                    raise ValueError("Передача файла прервалась.")
+                stream.write(block)
+                size -= len(block)
+                percent = (total - size) * 100 // total
+                if percent >= reported + 5 or not size:
+                    self.emit({"stage": "Копирование файла", "done": total - size,
+                               "total": total})
+                    reported = percent
 
 
 def serve(output_dir=None):
