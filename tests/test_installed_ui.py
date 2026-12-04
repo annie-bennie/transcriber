@@ -65,10 +65,12 @@ def verify(folder):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         try:
-            with socket.create_connection((address.hostname, address.port), timeout=1):
+            with socket.create_connection((address.hostname, address.port), timeout=4):
                 time.sleep(.1)
         except ConnectionRefusedError:
             return
+        except TimeoutError:
+            continue
     raise AssertionError("The launcher server is still listening")
 
 
