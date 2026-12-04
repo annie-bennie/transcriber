@@ -69,6 +69,8 @@ def build_parser():
                         help="media file, a folder to walk, or a url — a single video or "
                              "a whole playlist (needs yt-dlp)")
     parser.add_argument("--ui", action="store_true", help="open the local browser interface")
+    parser.add_argument("--install-shortcut", action="store_true",
+                        help="create a launcher for the browser interface")
     parser.add_argument("--check", action="store_true",
                         help="report whether this machine is ready to run — interpreter, "
                              "torch and the card, ffmpeg, models already downloaded, disk, "
@@ -273,6 +275,9 @@ def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    if args.install_shortcut:
+        from .launcher import install
+        return install()
     if args.ui:
         from .browser import serve
         return serve(args.output_dir)

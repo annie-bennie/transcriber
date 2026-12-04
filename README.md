@@ -72,10 +72,20 @@ from a checkout, use `python transcribe.py --ui` with the project's python.
 leave the terminal open. if the browser doesn't open, copy the local address
 printed there. press Ctrl+C in the terminal when you're done.
 
+the desktop install scripts create a launcher. for a wheel or Homebrew
+installation, run `transcribe --install-shortcut` once (from a checkout,
+use `python transcribe.py --install-shortcut`). open **Transcriber** on your
+Windows desktop, in your user's Applications folder on macOS, or in your
+Linux application menu. the shortcut uses this exact installation, so recreate
+it if you move the project or environment. use the button at the bottom of the
+page to stop the local server. closing the tab alone leaves it running.
+
 the interface is in russian. pick a recording, its language and a text format.
 device selection is automatic unless you choose CPU. phrases appear as Whisper
-processes the file. speaker labels and formatting come at the end. this works
-with saved recordings only. you can also open a saved JSON to change the text
+processes the file. the page shows the current position in the recording.
+stages that don't report a total show elapsed time without a percentage.
+speaker labels and formatting come at the end. this works with saved
+recordings only. you can also open a saved JSON to change the text
 format without running the models again.
 
 the recording stays on your computer. allow space for a temporary copy and

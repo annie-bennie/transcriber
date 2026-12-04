@@ -57,7 +57,10 @@ def process(source, folder, options, emit):
         write_output(state, folder, source.stem, text_format=layout)
         shutil.copyfile(source, folder / source.name)
     else:
-        args = [sys.executable, "-u", "-c",
+        python = Path(sys.executable)
+        if python.name.lower() == "pythonw.exe":
+            python = python.with_name("python.exe")
+        args = [str(python), "-u", "-c",
                 "from transcriber.cli import run; raise SystemExit(run())",
                 str(source), "--output-dir", str(folder), "--debug",
                 "--language", options["language"][0], "--format", layout]
@@ -68,6 +71,7 @@ def process(source, folder, options, emit):
         tail = deque(maxlen=8)
         with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               cwd=Path(__file__).resolve().parent.parent,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                               encoding="utf-8", errors="replace",
                               env={**os.environ, "PYTHONIOENCODING": "utf-8"}) as worker:
             for line in worker.stdout:
@@ -124,7 +128,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
-        if url.path != self.server.route or self.headers.get("Origin") != self.server.origin:
+        if self.headers.get("Origin") != self.server.origin:
+            self.send_error(403)
+            return
+        if url.path == self.server.route + "quit":
+            if not self.server.busy.acquire(blocking=False):
+                self.send_error(409)
+                return
+            self.headers_for("text/plain")
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
+        if url.path != self.server.route:
             self.send_error(403)
             return
         if not self.server.busy.acquire(blocking=False):

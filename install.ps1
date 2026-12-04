@@ -102,6 +102,9 @@ if ($uv) {
 Write-Host ""
 $ErrorActionPreference = "Continue"
 Invoke-InstallStep $py @("transcribe.py", "--check")
+Write-Host "creating a Transcriber shortcut on your desktop"
+& $py transcribe.py --install-shortcut
+if ($LASTEXITCODE -ne 0) { Write-Warning "Shortcut unavailable. You can still use --ui." }
 Write-Host ""
 Write-Host "ready. replace meeting.mp4 with the path to your recording and run:"
 if ($Venv -eq ".venv" -and -not $env:TRANSCRIBE_PYTHON) {
