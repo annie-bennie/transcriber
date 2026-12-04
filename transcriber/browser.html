@@ -124,6 +124,7 @@ el('form').onsubmit = async event => {
   el('info').textContent = source.name;
   let duration = 0;
   function update(data) {
+    if (data.reset) preview.textContent = '';
     if (data.error) throw Error(data.error);
     if (data.stage && data.stage !== stage.textContent) {
       stageStart = Date.now();

@@ -47,6 +47,11 @@ jobs:
           import json
           from pathlib import Path
           state = json.loads(Path("report/speech.json").read_text())
+          import os
+          device = state["software"]["transcribe"]["device"]
+          retried = "retrying recognition on cpu" in Path("run.log").read_text()
+          assert device == ("cpu" if retried else os.environ["DEVICE"]), device
+          assert 1 <= len(state["text"].split()) < 40, state["text"]
           assert all(state["stages"][key] == "done" for key in ("transcribe", "diarize", "analyze"))
           assert state["diarization"] and any(s["words"] for s in state["asr_segments"])
           assert any(u.get("arousal") is not None for u in state["emotion_units"])

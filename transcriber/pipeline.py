@@ -97,6 +97,7 @@ class Transcriber:
                  emotion_dimensions=True, emotion_dim_model=DEFAULT_EMOTION_DIM_MODEL,
                  asr_backend=DEFAULT_BACKEND, debug=False):
         self.debug = debug
+        self.auto_device = device is None
         self.device = device or default_device()
         self.model_name = model_name
         self.diarize = diarize
@@ -624,7 +625,7 @@ class Transcriber:
             # rather than the transcript — quietly.
             result = self.asr.transcribe(
                 audio, language=language, word_timestamps=self.word_timestamps,
-                verbose=bool(self.debug))
+                verbose=bool(self.debug), allow_cpu_retry=self.auto_device)
             state["asr_segments"] = result.segments
             state["text"] = result.text
             state["segments"] = build_segments(state["asr_segments"])
@@ -634,6 +635,7 @@ class Transcriber:
             # the transcript was rewritten — old measurements belong to other segments.
             stages.update({"transcribe": "done", "diarize": None, "analyze": None})
             state.setdefault("software", {})["transcribe"] = software_versions()
+            state["software"]["transcribe"]["device"] = result.device
             state["speakers"] = []
             save_state(json_path, state)
             words = result.words

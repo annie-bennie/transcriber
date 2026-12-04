@@ -9,6 +9,7 @@ project moved the tests kept checking a copy at the old address and passed quiet
 """
 import sys
 from pathlib import Path
+from unittest.mock import Mock, call
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -762,6 +763,26 @@ check("live whisper phrase", progress("[00:00.000 --> 00:03.500]  hello"),
 check("browser recording duration", progress("[  1.2s]   recording duration: 01:30"),
       {"recording duration": "01:30"})
 check("browser ignores other logs", progress("unrelated"), None)
+
+# The macOS 26 runner decoded a 3.54-second English clip as 109 or 127 words.
+audio = np.zeros(56640, dtype=np.float32)
+bad = {"text": "garden " * 109, "segments": []}
+good = {"text": "The garden is full of flowers.", "segments": []}
+backend = make_backend("whisper", "turbo", "mps")
+backend.model = Mock()
+backend.model.transcribe.side_effect = [bad, good]
+result = backend.transcribe(audio, "en", allow_cpu_retry=True)
+check("auto mode discards implausible GPU output", (result.text, result.device),
+      (good["text"], "cpu"))
+check("GPU is available for the next recording", backend.model.to.call_args_list,
+      [call("cpu"), call("mps")])
+backend.model.transcribe.side_effect = [bad]
+check("explicit GPU reports implausible output",
+      _raises(lambda: backend.transcribe(audio, "en"), RuntimeError), True)
+backend.model.transcribe.side_effect = [bad, bad]
+check("bad CPU retry also fails before saving",
+      _raises(lambda: backend.transcribe(audio, "en", allow_cpu_retry=True), RuntimeError),
+      True)
 check("measurement progress", progress("[  90s] measuring: 20/50 utterances (40%)"),
       {"stage": "Анализ речи", "done": 20, "total": 50})
 
