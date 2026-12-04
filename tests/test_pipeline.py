@@ -762,6 +762,8 @@ check("live whisper phrase", progress("[00:00.000 --> 00:03.500]  hello"),
 check("browser recording duration", progress("[  1.2s]   recording duration: 01:30"),
       {"recording duration": "01:30"})
 check("browser ignores other logs", progress("unrelated"), None)
+check("measurement progress", progress("[  90s] measuring: 20/50 utterances (40%)"),
+      {"stage": "Анализ речи", "done": 20, "total": 50})
 
 print("ALL PASSED" if ok else "FAILURES PRESENT")
 raise SystemExit(0 if ok else 1)
