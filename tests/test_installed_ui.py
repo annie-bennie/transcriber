@@ -19,8 +19,8 @@ def verify(folder):
     # at the default-browser handoff inside the installed interpreter instead.
     hook = Path(sysconfig.get_path("purelib")) / "transcriber_ui_test.pth"
     assert sys.prefix != sys.base_prefix and not hook.exists()
-    hook.write_text("import webbrowser, pathlib; webbrowser.open = lambda url: "
-                    f"pathlib.Path({ascii(str(url_file))}).write_text(url)\n",
+    hook.write_text("import webbrowser, pathlib; webbrowser.open = "
+                    f"pathlib.Path({ascii(str(url_file))}).write_text\n",
                     encoding="ascii")
     try:
         launcher = Path(subprocess.check_output(
