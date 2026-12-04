@@ -63,6 +63,7 @@ nav{margin:16px 0}
 <p id="folder"></p>
 <article id="preview" tabindex="0" aria-label="Текст записи"></article>
 </section>
+<button id="quit" type="button">Завершить программу</button>
 </main>
 <script>
 const el = id => document.getElementById(id);
@@ -81,6 +82,15 @@ function configure() {
 }
 file.onchange = lang.onchange = configure;
 configure();
+el('quit').onclick = async () => {
+  try {
+    const r = await fetch('quit', {method:'POST'});
+    if (r.status === 409) { alert('Сначала дождитесь окончания обработки.'); return; }
+    if (!r.ok) throw Error();
+    el('settings').disabled = el('quit').disabled = true;
+    el('quit').textContent = 'Программа завершена. Вкладку можно закрыть.';
+  } catch { alert('Нет связи с программой.'); }
+};
 
 function seconds(time) {
   return time.split(':').reduce((sum, v) => sum * 60 + Number(v), 0);
@@ -89,6 +99,7 @@ function seconds(time) {
 el('form').onsubmit = async event => {
   event.preventDefault();
   const source = file.files[0];
+  el('quit').disabled = true;
   const query = new URLSearchParams({
     name: source.name, language: lang.disabled ? 'ru' : lang.value || el('code').value,
     device: device.value, format: el('layout').value
@@ -174,6 +185,7 @@ el('form').onsubmit = async event => {
     stage.textContent = 'Ошибка · ' + error.message;
   } finally {
     clearInterval(timer);
+    el('quit').disabled = false;
     tick();
     el('details').textContent = '';
     bar.hidden = true;

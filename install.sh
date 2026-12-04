@@ -82,6 +82,9 @@ fi
 
 echo
 "$PY" transcribe.py --check
+if [ "$(uname -s)" = Darwin ] || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    "$PY" transcribe.py --install-shortcut || echo "shortcut unavailable. use --ui instead." >&2
+fi
 echo
 echo "done. to use it:"
 echo "  \"$PY\" transcribe.py \"meeting.mp4\" --language ru"
