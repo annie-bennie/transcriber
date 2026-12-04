@@ -54,6 +54,7 @@ nav{margin:16px 0}
 <h2 id="stage" role="status"></h2>
 <div id="info"></div>
 <progress id="bar" aria-label="Ход обработки"></progress>
+<small id="details"></small><small id="elapsed"></small>
 <small id="draft">Здесь появятся первые фразы. Имена спикеров и оформление добавятся в конце.</small>
 <nav id="links" hidden>
 <a class="primary" id="view" target="_blank" rel="noopener">Открыть текст</a>
@@ -98,13 +99,32 @@ el('form').onsubmit = async event => {
   bar.removeAttribute('value');
   preview.textContent = el('folder').textContent = '';
   stage.textContent = 'Чтение файла';
+  const started = Date.now();
+  let stageStart = started;
+  const clock = seconds => new Date(seconds * 1000).toISOString().slice(11,19);
+  const tick = () => {
+    const now = Date.now();
+    el('elapsed').textContent = 'На этапе ' + clock((now-stageStart)/1000) +
+      ' · Всего ' + clock((now-started)/1000);
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
+  el('details').textContent = '';
   el('info').textContent = source.name;
   let duration = 0;
   function update(data) {
     if (data.error) throw Error(data.error);
-    if (data.stage) {
+    if (data.stage && data.stage !== stage.textContent) {
+      stageStart = Date.now();
       stage.textContent = data.stage;
       bar.removeAttribute('value');
+      el('details').textContent = 'Точная доля работы пока неизвестна';
+    }
+    if (data.total > 0) {
+      bar.value = data.done / data.total;
+      el('details').textContent = Math.round(bar.value*100) + '%';
+      if (data.stage === 'Анализ речи')
+        el('details').textContent += ' · Фрагменты ' + data.done + ' из ' + data.total;
     }
     if (data.folder) el('folder').textContent = 'Папка результатов · ' + data.folder;
     if (data.device) el('info').append(' · ' + data.device.toUpperCase());
@@ -113,7 +133,11 @@ el('form').onsubmit = async event => {
       el('info').append(' · ' + data['recording duration']);
     }
     if (data.text) {
-      if (duration) bar.value = seconds(data.end) / duration;
+      if (duration) {
+        bar.value = seconds(data.end) / duration;
+        el('details').textContent = 'Позиция в записи ' + data.end + ' из ' +
+          clock(duration) + ' · ' + Math.floor(bar.value*100) + '%';
+      }
       const follow = preview.scrollHeight - preview.scrollTop - preview.clientHeight < 30;
       preview.append(data.text + ' ');
       if (follow) preview.scrollTop = preview.scrollHeight;
@@ -149,6 +173,9 @@ el('form').onsubmit = async event => {
   } catch (error) {
     stage.textContent = 'Ошибка · ' + error.message;
   } finally {
+    clearInterval(timer);
+    tick();
+    el('details').textContent = '';
     bar.hidden = true;
     el('settings').disabled = false;
   }

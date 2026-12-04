@@ -20,6 +20,11 @@ from .state import load_state, rebuild_derived
 
 
 def progress(line):
+    count = re.search(r"\]\s+(measuring|diarization: [\w -]+): (\d+)/(\d+) ", line)
+    if count:
+        stage = ("Анализ речи" if count[1] == "measuring" else
+                 "Разделение спикеров · " + count[1].split(": ")[1])
+        return {"stage": stage, "done": int(count[2]), "total": int(count[3])}
     phrase = re.match(r"^\[([\d:.]+) --> ([\d:.]+)\]\s*(.*)", line)
     if phrase:
         return {"end": phrase[2], "text": phrase[3]}
@@ -28,11 +33,15 @@ def progress(line):
         if match:
             return {key: match[1]}
     for marker, stage in (
+        ("decoding audio", "Декодирование записи"),
         ("loading whisper", "Загрузка Whisper"),
         ("whisper loaded", "Распознавание речи"),
         ("whisper done:", "Разделение спикеров"),
         ("labelling speakers", "Разметка текста"),
+        ("refining speakers", "Уточнение спикеров"),
+        ("loading the emotion scales", "Загрузка модели анализа речи"),
         ("measuring:", "Анализ речи"),
+        ("speaker baselines:", "Сохранение результатов"),
     ):
         if marker in line:
             return {"stage": stage}
@@ -136,13 +145,22 @@ class Handler(BaseHTTPRequestHandler):
             with tempfile.TemporaryDirectory() as tmp:
                 source = Path(tmp) / (stem + suffix)
                 with source.open("wb") as stream:
+                    total = size
+                    reported = -5
                     while size:
                         block = self.rfile.read(min(size, 1024 * 1024))
                         if not block:
                             raise ValueError("Передача файла прервалась.")
                         stream.write(block)
                         size -= len(block)
+                        percent = (total - size) * 100 // total
+                        if percent >= reported + 5 or not size:
+                            self.emit({"stage": "Копирование файла", "done": total - size,
+                                       "total": total})
+                            reported = percent
                 self.emit({"stage": "Подготовка", "folder": str(folder)})
+                if suffix == ".json":
+                    self.emit({"stage": "Форматирование сохранённого текста"})
                 report, checkpoint = process(source, folder, options, self.emit)
             links = {}
             for key, path in (("txt", report), ("json", checkpoint)):
