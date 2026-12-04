@@ -20,6 +20,9 @@ from .state import load_state, rebuild_derived
 
 
 def progress(line):
+    if "retrying recognition on cpu" in line:
+        return {"stage": "Слишком много слов для длительности записи. Повтор на CPU",
+                "reset": True}
     count = re.search(r"\]\s+(measuring|diarization: [\w -]+): (\d+)/(\d+) ", line)
     if count:
         stage = ("Анализ речи" if count[1] == "measuring" else

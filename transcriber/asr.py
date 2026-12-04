@@ -15,7 +15,7 @@ Everything downstream — cutting, diarization, measurement, statistics — work
 these produce, so the recogniser can be replaced without touching another stage. Whisper is
 the only one here; the seam is kept so that swapping it stays a change to this file alone.
 """
-from .config import MAX_EMOTION_DURATION
+from .config import MAX_EMOTION_DURATION, SAMPLE_RATE
 from .logging import log, mem_snapshot
 
 WHISPER = "whisper"
@@ -36,9 +36,10 @@ class Transcription:
     place.
     """
 
-    def __init__(self, segments, text):
+    def __init__(self, segments, text, device=None):
         self.segments = segments
         self.text = text
+        self.device = device
 
     @property
     def words(self):
@@ -135,13 +136,29 @@ class WhisperBackend:
         if self.model is not None:
             self.model.to(torch.device(device))
 
-    def transcribe(self, audio, language, word_timestamps=True, verbose=False):
+    def transcribe(self, audio, language, word_timestamps=True, verbose=False,
+                   allow_cpu_retry=False):
         model = self.load()
         # verbose=False gives a progress bar, verbose=True prints every line with its
         # timecode — that shows which second of the recording things break on.
-        options = {"fp16": False} if self.device == "mps" else {}
-        result = model.transcribe(audio, language=language, verbose=verbose,
-                                  word_timestamps=word_timestamps, **options)
+        device = self.device
+        options = dict(language=language, verbose=verbose, word_timestamps=word_timestamps)
+        if device == "mps":
+            options["fp16"] = False
+        result = model.transcribe(audio, **options)
+        duration = len(audio) / SAMPLE_RATE
+        reason = excessive_word_rate(result, duration)
+        if reason and allow_cpu_retry and device != "cpu":
+            log(f"  {reason}; retrying recognition on cpu")
+            model.to("cpu")
+            try:
+                result = model.transcribe(audio, **{**options, "fp16": False})
+                reason = excessive_word_rate(result, duration)
+                device = "cpu"
+            finally:
+                model.to(self.device)
+        if reason:
+            raise RuntimeError(f"Unreliable Whisper result on {device}: {reason}")
         segments = [
             _segment(i, seg["start"], seg["end"], seg["text"],
                      seg.get("no_speech_prob"), seg.get("avg_logprob"),
@@ -152,7 +169,16 @@ class WhisperBackend:
             for i, seg in enumerate(result["segments"])
         ]
         return Transcription(split_long_segments(segments),
-                             (result.get("text") or "").strip())
+                             (result.get("text") or "").strip(), device)
+
+
+def excessive_word_rate(result, duration):
+    """Catch runaway decoding against the actual audio length, including untimed output."""
+    words = max(len((result.get("text") or "").split()),
+                sum(len(s.get("words") or []) for s in result["segments"]))
+    if words >= 40 and words > 15 * duration:
+        return f"implausible recognition: {words} words in {duration:.2f} seconds"
+    return None
 
 
 def make_backend(name, model_name, device):
