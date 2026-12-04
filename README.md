@@ -21,13 +21,13 @@ homebrew installs python and the models' runtime dependencies. the check prints
 
 **from the source zip**
 
-the [v0.7.0 release](https://github.com/annie-bennie/transcriber/releases/tag/v0.7.0)
+the [v0.8.0 release](https://github.com/annie-bennie/transcriber/releases/tag/v0.8.0)
 includes the source zip and a python wheel. the install scripts below pick the torch
 build for your machine. for a standalone `transcribe` command, see
 [install from the wheel](#install-from-the-wheel).
 
 you need python 3.10–3.12 or `uv`, which can fetch python for you.
-[download v0.7.0](https://github.com/annie-bennie/transcriber/archive/refs/tags/v0.7.0.zip),
+[download v0.8.0](https://github.com/annie-bennie/transcriber/archive/refs/tags/v0.8.0.zip),
 unzip it and open a terminal in the folder with the install scripts.
 the example uses a russian recording. replace `class.mp4` with your file and
 `ru` with its language code.
@@ -41,7 +41,7 @@ the example uses a russian recording. replace `class.mp4` with your file and
 
 if powershell says `running scripts is disabled`, keep the current policy and use
 the [manual windows installation](docs/install.md#manual-installation). it calls the
-environment's `python.exe` directly and works with the v0.7.0 source zip.
+environment's `python.exe` directly and works with the v0.8.0 source zip.
 
 **linux**
 
@@ -62,7 +62,7 @@ when the run finishes, open the `transcripts` folder next to your recording.
 
 ## in a browser
 
-available from `main` on Windows, macOS and Linux. once installed, run
+available on Windows, macOS and Linux. once installed, run
 
 ```sh
 transcribe --ui
@@ -132,7 +132,7 @@ then install the release wheel and run the check. pip fetches the remaining
 dependencies. the model weights download on the first transcription.
 
 ```sh
-python -m pip install "https://github.com/annie-bennie/transcriber/releases/download/v0.7.0/transcriber-0.7.0-py3-none-any.whl"
+python -m pip install "https://github.com/annie-bennie/transcriber/releases/download/v0.8.0/transcriber-0.8.0-py3-none-any.whl"
 transcribe --check
 transcribe "class.mp4" --language ru
 ```
