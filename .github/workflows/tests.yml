@@ -3,7 +3,7 @@ name: tests
 on:
   workflow_call:
   push:
-    branches: [main]
+    branches: [main, codex/live-transcription]
   pull_request:
 
 permissions:
