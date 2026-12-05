@@ -32,6 +32,10 @@ nav{margin:16px 0}
 [hidden]{display:none!important}
 </style>
 <header><b>Transcriber</b><span>● Локальная обработка</span></header>
+<section id="launchHelp" hidden><h1>Откройте Transcriber через ярлык</h1>
+<p>Для расшифровки нужен локальный сервер. Запустите Transcriber с рабочего стола или из меню приложений.
+Программа откроет рабочую вкладку в браузере.</p>
+<p>Для запуска из терминала используйте <code>transcribe --ui</code>.</p></section>
 <main>
 <h1>Расшифровка записи</h1>
 <nav><a href="live">Распознавать вживую · микрофон и звук встречи</a></nav>
@@ -74,6 +78,10 @@ nav{margin:16px 0}
 </main>
 <script>
 const el = id => document.getElementById(id);
+if (location.protocol === 'file:') {
+  document.querySelector('main').hidden = true;
+  el('launchHelp').hidden = false;
+}
 const file = el('file'), lang = el('lang'), device = el('device');
 const bar = el('bar'), stage = el('stage'), preview = el('preview');
 function configure() {
