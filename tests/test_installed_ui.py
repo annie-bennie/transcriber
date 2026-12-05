@@ -57,7 +57,32 @@ def verify(folder):
             with page.expect_download() as downloaded:
                 page.locator("#txt").click()
             assert downloaded.value.path().read_text(encoding="utf-8") == "A: Привет.\n"
+            page.locator("a[href=live]").click()
+            # A silent virtual microphone exercises worklet capture without model downloads.
+            page.evaluate("""() => {
+                navigator.mediaDevices.getUserMedia = async () => {
+                    const ctx = new AudioContext();
+                    const source = ctx.createConstantSource();
+                    source.offset.value = 0;
+                    const out = ctx.createMediaStreamDestination();
+                    source.connect(out);
+                    source.start();
+                    await ctx.resume();
+                    window.testAudio = ctx;
+                    return out.stream;
+                };
+            }""")
+            page.select_option("#device", "cpu")
+            with page.expect_response(lambda r: "/live/chunk?" in r.url) as first_chunk:
+                page.get_by_role("button", name="Начать").click()
+            assert first_chunk.value.json() == {"line": ""}
+            page.locator("#stop").click()
+            page.get_by_text("Запись завершена", exact=True).wait_for()
+            with page.expect_download() as downloaded:
+                page.locator("#download").click()
+            assert downloaded.value.path().read_bytes() == b""
         finally:
+            page.goto(url)
             page.locator("#quit").click()
             page.get_by_text("Программа завершена.", exact=False).wait_for()
         browser.close()

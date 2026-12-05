@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Прямой эфир · Transcriber</title>
+<style>
+*{box-sizing:border-box}body{max-width:860px;margin:auto;padding:28px 18px 60px;background:#f2f5f4;color:#182d36;font:16px/1.55 system-ui,sans-serif}
+header,nav,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #ccd8d7;padding-bottom:16px}
+header b{font-size:21px}h1{font-size:clamp(26px,5vw,36px)}a{color:#08695f}
+fieldset,section{margin:0 0 18px;padding:22px;border:1px solid #d5dfdf;border-radius:16px;background:white}
+label{display:block;font-weight:600;margin-bottom:12px}.row label{flex:1 1 190px}
+select,input,button{width:100%;font:inherit;border:1px solid #9cafb3;border-radius:8px;padding:9px}
+button{width:auto;background:#08695f;color:white;cursor:pointer;border:none;padding:10px 20px}
+button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px}
+#lines{white-space:pre-wrap;overflow:auto;max-height:46vh}#status,#folder{overflow-wrap:anywhere}
+</style>
+<header><b>Transcriber</b><a href="./" id="back">Файл или YouTube</a></header>
+<h1>Распознавание вживую</h1>
+<form id="form"><fieldset id="settings">
+<label>Источник звука<select id="source">
+<option value="mic">Микрофон</option><option value="both">Микрофон и звук встречи</option>
+<option value="shared">Только звук встречи</option></select></label>
+<label id="micBox">Микрофон<select id="mic"><option value="">Системный по умолчанию</option></select></label>
+<label id="meetingBox" hidden>Откуда брать звук встречи<select id="meetingDevice">
+<option value="">Вкладка, окно или экран · выбрать при запуске</option></select></label>
+<button type="button" id="discover">Показать доступные аудиовходы</button>
+<p id="shareHint" hidden>Для звонка в наушниках выберите вкладку со встречей или экран с системным звуком. В окне браузера включите передачу аудио. Варианты зависят от браузера и ОС.</p>
+<div class="row"><label>Язык речи<input id="language" value="ru" required pattern="[a-z]{2,3}"></label>
+<label>Устройство<select id="device"><option value="auto">Авто · GPU → CPU</option><option value="cpu">CPU</option></select></label>
+<label>Модель<select id="profile"><option value="auto">Авто · turbo на GPU, base на CPU</option>
+<option value="fast">Быстрее · base</option><option value="quality">Точнее · turbo</option></select></label></div>
+<small>Текст появляется фрагментами до 12 секунд и сохраняется на компьютере. При первом запуске потребуется загрузить модель.</small>
+<button>Начать</button></fieldset></form>
+<section><strong role="status" id="status">Готово к записи</strong><small id="folder"></small>
+<div id="levels"></div>
+<nav><button type="button" id="stop" disabled>Остановить</button><a id="download" hidden>Скачать TXT</a></nav>
+<article id="lines" tabindex="0"></article></section>
+<script>
+const el = id => document.getElementById(id);
+let run = null;
+const message = text => { el('status').textContent = text; };
+el('source').onchange = () => {
+  const sharedOnly = el('source').value === 'shared';
+  el('micBox').hidden = sharedOnly;
+  el('meetingBox').hidden = el('source').value === 'mic';
+  el('shareHint').hidden = el('source').value === 'mic';
+};
+el('discover').onclick = async () => {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    for (const id of ['mic','meetingDevice']) {
+      const select = el(id), old = select.value;
+      select.length = 1;
+      for (const d of devices)
+        if (d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default')
+          select.add(new Option(d.label || 'Аудиовход', d.deviceId));
+      select.value = old;
+    }
+  } catch (e) { message('Доступ к микрофону: ' + e.message); }
+  finally { stream?.getTracks().forEach(t => t.stop()); }
+};
+async function request(action, params, body) {
+  const res = await fetch('live/' + action + '?' + new URLSearchParams(params), {method:'POST', body});
+  if (!res.ok) throw Error(res.status === 409 ? 'Программа занята другой записью.' : 'Ошибка соединения (' + res.status + ')');
+  const data = await res.json();
+  if (data.error) throw Error(data.error);
+  return data;
+}
+function status(s) {
+  const caption = s.stopping ? 'Завершение' : 'Идёт запись';
+  message(caption + ' · ' + s.info + ' · фрагментов в очереди: ' + s.pending);
+}
+function enqueue(s, track, data) {
+  if (s.error || !s.session) return;
+  const seq = s.seq++;
+  s.pending++;
+  status(s);
+  s.queue = s.queue.then(async () => {
+    if (s.error) return;
+    try {
+      const result = await request('chunk',{session:s.session, track, ms:data.ms, seq},data.pcm);
+      if (result.line) {
+        const lines=el('lines');
+        const follow=lines.scrollHeight-lines.clientHeight-lines.scrollTop<30;
+        lines.append(result.line+'\n');
+        if(follow) lines.scrollTop=lines.scrollHeight;
+      }
+    } catch (e) { s.error=e.message; void stop(s); }
+    finally { s.pending--; status(s); }
+  });
+  if (s.pending >= 30 && !s.stopping) {
+    s.warning='Захват остановлен: распознавание отстаёт. Попробуйте модель base.';
+    void stop(s);
+  }
+}
+async function stop(s) {
+  if (!s || s.stopping) return;
+  s.stopping=true;
+  el('stop').disabled=true;
+  status(s);
+  try {
+    await Promise.all(s.nodes.map(({node,ended}) => {node.port.postMessage('flush');return ended;}));
+    s.streams.forEach(({stream}) => stream.getTracks().forEach(t=>t.stop()));
+    if(s.ctx) await s.ctx.close();
+    await s.queue;
+    if(s.session) await request('stop',{session:s.session});
+  } catch(e) { s.error ||= e.message; }
+  finally {
+    s.streams.forEach(({stream}) => stream.getTracks().forEach(t=>t.stop()));
+    message(s.error ? 'Ошибка · '+s.error : s.warning || 'Запись завершена');
+    el('settings').disabled=false;
+    run=null;
+  }
+}
+el('stop').onclick = () => stop(run);
+el('form').onsubmit = async ev => {
+  ev.preventDefault();
+  if(run) return;
+  const s=run={streams:[], nodes:[], queue:Promise.resolve(), pending:0, seq:0,info:''};
+  el('settings').disabled=true;
+  el('download').hidden=true;
+  el('lines').textContent=el('folder').textContent=el('levels').textContent='';
+  message('Выбор источников звука');
+  try {
+    const source=el('source').value;
+    if(source!=='mic'){
+      const input=el('meetingDevice').value;
+      const stream=input
+        ? await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:input},echoCancellation:false}})
+        : await navigator.mediaDevices.getDisplayMedia({
+            video:true, audio:{suppressLocalAudioPlayback:false}, systemAudio:'include'
+          });
+      s.streams.push({track:'shared',stream});
+      if(!stream.getAudioTracks().length) throw Error('Выберите вкладку или экран с передачей звука.');
+    }
+    if(source!=='shared'){
+      const id=el('mic').value;
+      const stream=await navigator.mediaDevices.getUserMedia({audio:id?{deviceId:{exact:id}}:true});
+      s.streams.push({track:'mic',stream});
+      if(source==='both' && el('meetingDevice').value &&
+          stream.getAudioTracks()[0].getSettings().deviceId===el('meetingDevice').value)
+        throw Error('Выберите разные аудиовходы для микрофона и звука встречи.');
+    }
+    s.ctx=new AudioContext({sampleRate:16000});
+    await s.ctx.resume();
+    await s.ctx.audioWorklet.addModule('capture.js');
+    const data=await request('start',{device:el('device').value,language:el('language').value,profile:el('profile').value});
+    s.session=data.session;
+    s.info=data.device.toUpperCase()+' · '+data.model;
+    el('folder').textContent=data.folder;
+    el('download').href=data.txt; el('download').hidden=false;
+    for(const {track,stream} of s.streams){
+      const input=s.ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
+      const node=new AudioWorkletNode(s.ctx,'speech-capture',{channelCount:1,channelCountMode:'explicit'});
+      const label=document.createElement('label');
+      label.append(track==='mic'?'Микрофон ':'Звук встречи ');
+      const meter=document.createElement('meter');
+      meter.max=1;
+      label.append(meter);
+      el('levels').append(label);
+      const ended=new Promise(resolve=>{
+        node.port.onmessage=e=>{
+          if(e.data.stopped){meter.value=0;resolve();}
+          else if('peak' in e.data) meter.value=Math.sqrt(e.data.peak);
+          else enqueue(s,track,e.data);
+        };
+      });
+      input.connect(node);
+      node.connect(s.ctx.destination); // the worklet emits silence to the playback device
+      s.nodes.push({node,input,ended});
+      stream.getTracks().forEach(t=>t.onended=()=>{s.warning='Источник отключён. Захват завершён.';void stop(s);});
+    }
+    el('stop').disabled=false;
+    status(s);
+  } catch(e) {s.error=e.message;await stop(s);}
+};
+window.addEventListener('beforeunload', e=>{if(run){e.preventDefault();e.returnValue='';}});
+</script></html>

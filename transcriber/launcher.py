@@ -58,6 +58,8 @@ Write-Output $path
 
 
 if __name__ == "__main__":
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from transcriber.browser import serve
     serve()

@@ -84,14 +84,30 @@ the interface is in russian. pick an audio or video file, or paste a YouTube vid
 device selection is automatic unless you choose CPU. phrases appear as Whisper
 processes the file. the page shows the current position in the recording.
 stages that don't report a total show elapsed time without a percentage.
-speaker labels and formatting come at the end. this works with saved
-recordings only. you can also open a saved JSON to change the text
+speaker labels and formatting come at the end. you can also open a saved JSON to change the text
 format without running the models again.
 
 the recording stays on your computer. allow space for a temporary copy and
 the first model downloads. each run gets its own folder under `~/Transcripts`
 (change it with `--ui --output-dir PATH`). open the finished text in the
 browser or download a copy of the TXT or JSON.
+
+### live transcription (experimental branch)
+
+open the live link above the file picker. select a microphone, meeting audio,
+or both. for a call in headphones, select both, share the meeting tab and tick
+the browser's audio checkbox. for desktop apps, select a screen or window
+with audio when the browser offers it. if your OS exposes a loopback or virtual
+audio input, click the device list button and select it as the meeting source.
+the level meters let you check each
+source before anyone starts speaking.
+
+speech appears during capture, usually after a pause or at the 12-second
+chunk limit. microphone and meeting audio get separate labels and timestamps.
+the server saves each recognised phrase to TXT. stop capture to finish the
+last fragment and download the complete transcript. latency depends on the
+model and processing queue. auto selects turbo on GPU and base on CPU.
+choose turbo for higher accuracy on CPU or base for shorter processing time.
 
 ## install from the wheel
 

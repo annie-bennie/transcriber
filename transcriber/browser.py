@@ -128,9 +128,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path == self.server.route:
+        if self.path in (self.server.route, self.server.route + "live"):
             self.headers_for("text/html; charset=utf-8")
-            self.wfile.write(Path(__file__).with_name("browser.html").read_bytes())
+            page = "browser.html" if self.path == self.server.route else "live.html"
+            self.wfile.write(Path(__file__).with_name(page).read_bytes())
+        elif self.path == self.server.route + "capture.js":
+            self.headers_for("text/javascript")
+            self.wfile.write(Path(__file__).with_name("capture.js").read_bytes())
         elif self.path in self.server.files:
             path = self.server.files[self.path]
             self.headers_for("application/octet-stream", path.name)
@@ -151,8 +155,22 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin") != self.server.origin:
             self.send_error(403)
             return
+        if url.path.startswith(self.server.route + "live/"):
+            from .live import handle_live
+            if not self.server.busy.acquire(blocking=False):
+                self.send_error(409)
+                return
+            try:
+                handle_live(self, url.path.rsplit("/", 1)[-1], parse_qs(url.query))
+            finally:
+                self.server.busy.release()
+            return
         if url.path == self.server.route + "quit":
             if not self.server.busy.acquire(blocking=False):
+                self.send_error(409)
+                return
+            if self.server.live:
+                self.server.busy.release()
                 self.send_error(409)
                 return
             self.headers_for("text/plain")
@@ -165,6 +183,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(409)
             return
         try:
+            if self.server.live:
+                self.send_error(409)
+                return
             self.headers_for("application/x-ndjson")
             options = parse_qs(url.query)
             link = youtube_video(options["youtube"][0]) if "youtube" in options else None
@@ -226,6 +247,7 @@ def serve(output_dir=None):
         server.output.mkdir(parents=True, exist_ok=True)
         server.busy = threading.Lock()
         server.files = {}
+        server.live = None
         server.route = "/" + secrets.token_urlsafe(24) + "/"
         server.origin = f"http://127.0.0.1:{server.server_port}"
         address = server.origin + server.route
