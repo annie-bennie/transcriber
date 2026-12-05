@@ -45,6 +45,9 @@ tqdm
 imageio-ffmpeg==0.6.0
 
 yt-dlp>=2024.1
+# INT8 inference for live CPU transcription on x86-64.
+faster-whisper==1.2.1 ; platform_machine == "AMD64" or platform_machine == "x86_64"
+ctranslate2==4.6.2 ; platform_machine == "AMD64" or platform_machine == "x86_64"
 
 # --- optional --------------------------------------------------------------------------------
 #   pip install praat-parselmouth    # voice quality: jitter, shimmer, HNR

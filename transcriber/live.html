@@ -25,8 +25,8 @@ button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px
 <p id="shareHint" hidden>Для звонка в наушниках выберите вкладку со встречей или экран с системным звуком. В окне браузера включите передачу аудио. Варианты зависят от браузера и ОС.</p>
 <div class="row"><label>Язык речи<input id="language" value="ru" required pattern="[a-z]{2,3}"></label>
 <label>Устройство<select id="device"><option value="auto">Авто · GPU → CPU</option><option value="cpu">CPU</option></select></label>
-<label>Модель<select id="profile"><option value="auto">Авто · turbo на GPU, base на CPU</option>
-<option value="fast">Быстрее · base</option><option value="quality">Точнее · turbo</option></select></label></div>
+<label>Модель<select id="profile"><option value="auto">Основная · turbo</option>
+<option value="fast">Быстрее · base</option></select></label></div>
 <small>Текст появляется фрагментами до 12 секунд и сохраняется на компьютере. При первом запуске потребуется загрузить модель.</small>
 <button>Начать</button></fieldset></form>
 <section><strong role="status" id="status">Готово к записи</strong><small id="folder"></small>
@@ -146,7 +146,7 @@ el('form').onsubmit = async ev => {
     await s.ctx.audioWorklet.addModule('capture.js');
     const data=await request('start',{device:el('device').value,language:el('language').value,profile:el('profile').value});
     s.session=data.session;
-    s.info=data.device.toUpperCase()+' · '+data.model;
+    s.info=data.device.toUpperCase()+' · '+data.model+' · '+data.engine;
     el('folder').textContent=data.folder;
     el('download').href=data.txt; el('download').hidden=false;
     for(const {track,stream} of s.streams){

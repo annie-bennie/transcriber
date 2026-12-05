@@ -106,8 +106,10 @@ speech appears during capture, usually after a pause or at the 12-second
 chunk limit. microphone and meeting audio get separate labels and timestamps.
 the server saves each recognised phrase to TXT. stop capture to finish the
 last fragment and download the complete transcript. latency depends on the
-model and processing queue. auto selects turbo on GPU and base on CPU.
-choose turbo for higher accuracy on CPU or base for shorter processing time.
+model and processing queue. turbo is the default on both GPU and CPU. on
+x86-64, CPU capture uses CTranslate2 with INT8 when the processor supports it.
+the first CPU run downloads a separate converted copy of the model. select
+base for lower latency on a slower machine.
 
 ## install from the wheel
 
