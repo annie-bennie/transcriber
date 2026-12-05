@@ -1,5 +1,6 @@
 """Create a per-user launcher pointing to this installation."""
 import os
+import platform
 import plistlib
 import shlex
 import subprocess
@@ -31,12 +32,17 @@ Write-Output $path
         bundle = Path.home() / "Applications" / "Transcriber.app" / "Contents"
         binary = bundle / "MacOS" / "transcriber"
         binary.parent.mkdir(parents=True, exist_ok=True)
-        binary.write_text("#!/bin/sh\nexec " + shlex.join([str(python), str(script)]) + "\n")
+        # A universal Python can otherwise start under Rosetta from Finder and then
+        # fail to import native extensions installed by its arm64 interpreter.
+        arch = platform.machine()
+        command = ["/usr/bin/arch", "-" + arch, str(python), str(script)]
+        binary.write_text("#!/bin/sh\nexec " + shlex.join(command) + "\n")
         binary.chmod(0o755)
         (bundle / "Info.plist").write_bytes(plistlib.dumps({
             "CFBundleExecutable": binary.name, "CFBundleName": "Transcriber",
             "CFBundleIdentifier": "local.transcriber.browser", "CFBundlePackageType": "APPL",
             "LSUIElement": True,
+            "LSArchitecturePriority": [arch],
         }))
         print(bundle.parent)
     else:
