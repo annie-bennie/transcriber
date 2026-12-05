@@ -75,7 +75,8 @@ def verify(folder):
             page.select_option("#device", "cpu")
             with page.expect_response(lambda r: "/live/chunk?" in r.url) as first_chunk:
                 page.get_by_role("button", name="Начать").click()
-            assert first_chunk.value.json() == {"line": ""}
+            response = first_chunk.value.json()
+            assert response == {"line": ""}, response
             page.locator("#stop").click()
             page.get_by_text("Запись завершена", exact=True).wait_for()
             with page.expect_download() as downloaded:
