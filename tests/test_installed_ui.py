@@ -95,7 +95,7 @@ def verify(folder):
                 time.sleep(.1)
         except ConnectionRefusedError:
             return
-        except TimeoutError:
+        except (ConnectionResetError, TimeoutError):
             continue
     raise AssertionError("The launcher server is still listening")
 
