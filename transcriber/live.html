@@ -13,6 +13,11 @@ button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px
 #lines{white-space:pre-wrap;overflow:auto;max-height:46vh}#status,#folder{overflow-wrap:anywhere}
 </style>
 <header><b>Transcriber</b><a href="./" id="back">Файл или YouTube</a></header>
+<section id="launchHelp" hidden><h1>Откройте Transcriber через ярлык</h1>
+<p>Для захвата звука нужен локальный сервер. Запустите Transcriber с рабочего стола или из меню приложений.
+В открывшейся вкладке выберите «Распознавать вживую».</p>
+<p>Для запуска из терминала используйте <code>transcribe --ui</code>.</p></section>
+<main>
 <h1>Распознавание вживую</h1>
 <form id="form"><fieldset id="settings">
 <label>Источник звука<select id="source">
@@ -33,8 +38,13 @@ button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px
 <div id="levels"></div>
 <nav><button type="button" id="stop" disabled>Остановить</button><a id="download" hidden>Скачать TXT</a></nav>
 <article id="lines" tabindex="0"></article></section>
+</main>
 <script>
 const el = id => document.getElementById(id);
+if (location.protocol === 'file:') {
+  document.querySelector('main').hidden = el('back').hidden = true;
+  el('launchHelp').hidden = false;
+}
 let run = null;
 const message = text => { el('status').textContent = text; };
 el('source').onchange = () => {
