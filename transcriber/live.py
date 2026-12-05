@@ -147,7 +147,12 @@ def handle_live(handler, action, options):
         if server.live:
             session.renew(server)
     except Exception as exc:
-        response = {"error": str(exc)}
+        messages = [str(exc)]
+        cause = exc.__cause__
+        while cause:
+            messages.append(str(cause))
+            cause = cause.__cause__
+        response = {"error": "\n".join(messages)}
     try:
         handler.headers_for("application/json")
         handler.wfile.write(json.dumps(response).encode())
