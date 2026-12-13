@@ -94,19 +94,25 @@ browser or download a copy of the TXT or JSON.
 
 ### live transcription (experimental)
 
+live transcription needs 0.9.0 or a [current source checkout](https://github.com/annie-bennie/transcriber/archive/refs/heads/main.zip).
+the 0.8.1 wheel supports files and links.
+
 open the live link above the file picker. select a microphone, meeting audio,
 or both. for a call in headphones, select both, share the meeting tab and tick
 the browser's audio checkbox. for desktop apps, select a screen or window
 with audio when the browser offers it. if your OS exposes a loopback or virtual
 audio input, click the device list button and select it as the meeting source.
-the level meters let you check each
-source before anyone starts speaking.
+the level meters show which sources are receiving sound.
 
 on cuda with at least 6 GiB free, opening the live page preloads a cached
-turbo model. you can start immediately or wait for the green indicator above
-the transcript for a faster first caption. idle weights are released after two
-minutes, when you leave the page or when you switch to cpu or base.
+turbo model. the green indicator means the model is ready. idle weights are
+released after two minutes, when you leave the page or when you change models.
 opening the page alone never downloads weights or turns on the microphone.
+
+click start to prepare the selected model. the first download can take several
+minutes. capture starts after preparation and permission to use the source.
+if the browser needs a fresh click to share a tab, click start again when
+prompted. check for the recording status before you begin speaking.
 
 the live page shows provisional words in italics while you speak. completed
 phrases replace them after a pause. during continuous speech, the app sends
@@ -118,14 +124,23 @@ last fragment and download the complete transcript. latency depends on the
 model and processing queue. turbo is the default on both GPU and CPU. on
 x86-64, CPU capture uses CTranslate2 with INT8 when the processor supports it.
 the first CPU run downloads a separate converted copy of the model. select
-base for lower latency on a slower machine.
+base for lower latency on a slower machine. with both sources selected and
+at least eight available physical cores, CTranslate2 can process two chunks
+at a time. completed phrases are saved in the order the chunks arrived.
+
+if recognition falls behind, unprocessed audio waits in a local temporary
+folder. allow about 115 MB per hour of queued audio per source. processed
+chunks are removed as the transcript is written. keep the tab open after
+stopping until the queue drains. this buffer is temporary and does not
+recover a session after a crash.
 
 enable speaker recognition to label voices within each source. short turns
 can stay unlabelled and a single speech segment can contain several voices.
 for a second pass after stopping, enable refinement before you start. this
 temporarily stores audio on disk, processes each source in full and removes
 the temporary audio when processing finishes. the live TXT stays alongside
-the refined version. speaker numbers can change during refinement.
+the refined version. speaker numbers can change during refinement. the page
+shows each source and stage, with a time estimate when progress is measurable.
 
 after stopping, open the speaker names section to rename labels across the
 displayed text. download the edited TXT to keep your changes.
