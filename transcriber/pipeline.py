@@ -332,7 +332,7 @@ class Transcriber:
             f"{getattr(self.diarization_pipeline, 'embedding_batch_size', '?')}). "
             f"{mem_snapshot()}")
 
-    def _load_embedder(self):
+    def _load_embedder(self, *, load_plda=True):
         """Voice embedding model — loaded only when refinement needs it.
 
         if the diarization pipeline already carries one (community-1), take that: it is the
@@ -345,7 +345,7 @@ class Transcriber:
         patch_torchaudio()
         allow_pyannote_checkpoints()
         self.plda = getattr(self.diarization_pipeline, "_plda", None)
-        if self.plda is None:
+        if load_plda and self.plda is None:
             # plda lives in community-1 but applies to 3.1 embeddings as well: the voice
             # model is shared. no reason to load all of community-1 for one file.
             try:

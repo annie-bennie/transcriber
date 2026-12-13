@@ -6,12 +6,34 @@ import secrets
 import tempfile
 import threading
 import wave
+from concurrent.futures import ThreadPoolExecutor
+from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
 
 from .asr import Transcription, excessive_word_rate, make_backend
-from .compat import default_device
+from .compat import default_device, patch_torchaudio
 from .config import SAMPLE_RATE
+
+
+def prepare_imports():
+    """Import libraries while the user selects inputs. No models or devices yet."""
+    try:
+        import_module("whisper")
+    except Exception:
+        pass  # The selected engine will report any necessary import error on use.
+
+
+def prepare_backend(backend):
+    from .check import whisper_model_cached
+    if whisper_model_cached(backend.model_name)[0]:
+        backend.load()
+
+
+def prepare_speaker_imports():
+    # Leave downloads until there is actually speech to label.
+    patch_torchaudio()
+    import_module("pyannote.audio.pipelines.speaker_verification")
 
 
 class LiveCPUWhisper:
@@ -67,7 +89,7 @@ class Voices:
             return None
         if self.embedder is None:
             from .pipeline import Transcriber
-            self.embedder = Transcriber(device="cpu")._load_embedder()
+            self.embedder = Transcriber(device="cpu")._load_embedder(load_plda=False)
             if self.embedder is None:
                 raise RuntimeError("Speaker model unavailable")
         with torch.inference_mode():
@@ -141,6 +163,17 @@ class LiveSession:
                           if options.get("refine") == ["1"] else None)
         self.tracks = {}
         self.offsets = {}
+        self.pool = ThreadPoolExecutor(max_workers=2)
+        self.preparing = None
+        self.speakers = None
+
+    def prepare(self):
+        if self.optimized_cpu:
+            self.preparing = self.pool.submit(import_module, "faster_whisper")
+        else:
+            self.preparing = self.pool.submit(prepare_backend, self.backend)
+        if self.voices:
+            self.speakers = self.pool.submit(prepare_speaker_imports)
 
     def record(self, source, millis, raw):
         if source not in self.tracks:
@@ -189,6 +222,8 @@ class LiveSession:
 
     def release_models(self):
         self.timer.cancel()
+        self.pool.shutdown(cancel_futures=True)
+        self.preparing = self.speakers = None
         self.voices = None
         self.backend.model = None
         if self.backend.device == "cuda":
@@ -215,6 +250,9 @@ class LiveSession:
         audio = np.frombuffer(raw, dtype="<i2").astype("float32") / 32768
         line = ""
         if np.max(np.abs(audio)) > .0005:
+            if self.preparing:
+                future, self.preparing = self.preparing, None
+                future.result()
             if self.optimized_cpu:
                 result = self.backend.transcribe(audio, self.language)
             else:
@@ -228,6 +266,9 @@ class LiveSession:
                 if not preview:
                     if self.voices and result.segments:
                         try:
+                            if self.speakers:
+                                future, self.speakers = self.speakers, None
+                                future.result()
                             line = self.voices.label(source, millis, audio, result.segments)
                         except Exception:
                             self.voices = None
@@ -251,6 +292,7 @@ def handle_live(handler, action, options):
     try:
         if action == "start":
             session = LiveSession(server, options)
+            session.prepare()
             server.live = session
             link = server.route + secrets.token_urlsafe(20)
             server.files[link] = session.path

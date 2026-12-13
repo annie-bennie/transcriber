@@ -10,7 +10,7 @@ project moved the tests kept checking a copy at the old address and passed quiet
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -797,6 +797,49 @@ with TemporaryDirectory() as output:
     line = session.recognise(samples, dict(track, seq=["0"]))
     check("only the completed phrase is saved", session.path.read_text(encoding="utf-8"),
           line + "\n")
+
+with TemporaryDirectory() as output:
+    session = LiveSession(Mock(output=output), {"device": ["cpu"], "voices": ["1"]})
+    session.optimized_cpu = False
+    session.backend = Mock(device="mps", model_name="base")
+    session.timer = Mock()
+    session.backend.transcribe.return_value.text = "hello"
+    with (
+        patch("transcriber.check.whisper_model_cached", return_value=(True, None)) as cached,
+        patch("transcriber.live.prepare_speaker_imports", side_effect=ImportError),
+    ):
+        session.prepare()
+        session.preparing.result(timeout=5)
+        cached.assert_called_once_with("base")
+        session.backend.load.assert_called_once()
+        session.recognise(samples, track, preview=True)
+        check("preview independent of speaker preparation", session.warning, "")
+        line = session.recognise(samples, dict(track, seq=["0"]))
+        check("speaker preparation failure preserves speech", line.endswith("hello"), True)
+        check("speaker preparation failure falls back to sources", session.voices, None)
+    session.release_models()
+    check("stop releases preloaded model", session.backend.model, None)
+
+    session = LiveSession(Mock(output=output), {"device": ["cpu"]})
+    session.optimized_cpu = False
+    session.backend = Mock(device="cpu")
+    session.timer = Mock()
+    with patch("transcriber.check.whisper_model_cached", return_value=(False, None)):
+        session.prepare()
+        session.preparing.result(timeout=5)
+        check("no speaker preparation by default", session.speakers, None)
+        session.release_models()
+        session.backend.load.assert_not_called()
+
+    session = LiveSession(Mock(output=output), {"device": ["cpu"]})
+    session.optimized_cpu = False
+    session.backend = Mock(device="cpu")
+    session.timer = Mock()
+    with patch("transcriber.check.whisper_model_cached", return_value=(True, None)):
+        session.prepare()
+        session.close(Mock())
+        check("immediate stop leaves no model", session.backend.model, None)
+        check("immediate stop leaves no transcript lines", session.path.read_bytes(), b"")
 
 # The macOS 26 runner decoded a 3.54-second English clip as 109 or 127 words.
 audio = np.zeros(56640, dtype=np.float32)
