@@ -83,19 +83,21 @@ class Voices:
         centres = self.centres[source]
         recent = self.recent[source]
         scores = [float(vector @ centre) for centre in centres]
-        # A change in intonation can move a voice away from its running average.
-        # Give recent samples a smaller vote than the accumulated reference.
-        for index, sample in recent:
-            scores[index] = max(scores[index], float(vector @ sample) - .08)
-        if not scores or max(scores) < .30:
+        # Recent samples can rescue a short reply, but must never override a
+        # confident match or propagate a tentative identity to the next turn.
+        if not scores or max(scores) < .40:
             if duration < 2:
+                for index, sample in recent:
+                    scores[index] = max(scores[index], float(vector @ sample) - .08)
+                if scores and max(scores) >= .40:
+                    return int(np.argmax(scores)) + 1
                 return None
             index = len(centres)
             centres.append(vector)
         else:
             index = int(np.argmax(scores))
-            if scores[index] > .42:
-                updated = centres[index] * .65 + vector * .35
+            if scores[index] >= .45:
+                updated = centres[index] * .8 + vector * .2
                 centres[index] = updated / np.linalg.norm(updated)
         recent.append((index, vector))
         del recent[:-3]
