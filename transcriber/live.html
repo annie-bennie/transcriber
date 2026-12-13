@@ -363,7 +363,8 @@ async function prepareRecording() {
   }, 500);
   try {
     await preparation;
-    await request('prepare',{device:el('device').value,profile:el('profile').value});
+    await request('prepare',{device:el('device').value,profile:el('profile').value,
+      dual:Number(el('source').value==='both')});
   } finally {
     clearInterval(timer);
     bar.hidden = true;
@@ -433,6 +434,7 @@ el('form').onsubmit = async ev => {
     await s.ctx.audioWorklet.addModule('capture.js');
     el('warning').textContent='';
     const data=await request('start',{device:el('device').value,language:el('language').value,
+      dual:Number(source==='both'),
       profile:el('profile').value,voices:Number(el('voices').checked),refine:Number(el('refine').checked)});
     s.session=data.session;
     s.cpu=data.device === 'cpu';

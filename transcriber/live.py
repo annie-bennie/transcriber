@@ -23,14 +23,14 @@ def live_choice(options):
     profile = options.get("profile", ["auto"])[0]
     if device not in ("cpu", "auto") or profile not in ("auto", "quality", "fast"):
         raise ValueError("Проверьте настройки распознавания.")
-    return device, "base" if profile == "fast" else "turbo"
+    return device, "base" if profile == "fast" else "turbo", options.get("dual") == ["1"]
 
 
-def live_backend(device, model):
+def live_backend(device, model, dual=False):
     if device == "auto":
         device = default_device()
     if device == "cpu" and find_spec("faster_whisper") is not None:
-        return LiveCPUWhisper(model)
+        return LiveCPUWhisper(model, dual)
     return make_backend("whisper", model, device)
 
 
@@ -40,7 +40,7 @@ class LivePreload:
     loading = threading.Lock()
 
     def __init__(self, server, choice=None):
-        self.choice = choice or ("auto", "turbo")
+        self.choice = choice or ("auto", "turbo", False)
         self.explicit = choice is not None
         self.error = ""
         self.backend = make_backend("whisper", "turbo", "cuda")
@@ -78,6 +78,11 @@ class LivePreload:
             # A first download can take longer than the idle timeout.
             if not self.cancelled.is_set() and not self.claimed.is_set():
                 self.timer.start()
+
+    def matches(self, choice):
+        return self.choice == choice or (
+            self.choice[:2] == choice[:2] and self.backend.device == "cuda"
+        )
 
     def _load_cached(self):
         try:
@@ -151,21 +156,26 @@ def prepare_speaker_imports():
 class LiveCPUWhisper:
     device = "cpu"
 
-    def __init__(self, model):
+    def __init__(self, model, dual=False):
+        import psutil
         self.model_name = model
         self.model = None
+        threads = min(12, psutil.cpu_count(logical=False) or 1, os.cpu_count() or 1)
+        self.workers = 2 if dual and threads >= 8 else 1
+        self.threads = threads // self.workers
+        self.load_lock = threading.Lock()
 
     def load(self):
-        if self.model is None:
+        with self.load_lock:
+            if self.model is not None:
+                return
             import ctranslate2
-            import psutil
             from faster_whisper import WhisperModel
 
-            threads = min(12, psutil.cpu_count(logical=False) or 1, os.cpu_count() or 1)
             precision = ("int8" if "int8" in ctranslate2.get_supported_compute_types("cpu")
                          else "float32")
             self.model = WhisperModel(self.model_name, device="cpu", compute_type=precision,
-                                      cpu_threads=threads)
+                                      cpu_threads=self.threads, num_workers=self.workers)
 
     def transcribe(self, audio, language):
         self.load()
@@ -268,7 +278,8 @@ class LiveSession:
         self.sequence = 0
         self.buffer = tempfile.TemporaryDirectory(prefix="live-buffer-")
         self.pending = deque()
-        self.decoder = ThreadPoolExecutor(max_workers=1)
+        workers = self.backend.workers if self.optimized_cpu else 1
+        self.decoder = ThreadPoolExecutor(max_workers=workers)
         self.voices = Voices() if options.get("voices") == ["1"] else None
         self.warning = ""
         self.recording = (tempfile.TemporaryDirectory()
@@ -281,7 +292,7 @@ class LiveSession:
 
     def prepare(self, server=None):
         idle = server.preload if server else None
-        if (idle and idle.choice == self.choice and
+        if (idle and idle.matches(self.choice) and
                 idle.backend.device == self.backend.device):
             server.preload = None
             idle.timer.cancel()
@@ -452,9 +463,9 @@ def handle_live(handler, action, options):
         if action == "prepare" and not session:
             choice = live_choice(options)
             idle = server.preload
-            if idle and idle.choice == choice:
+            if idle and idle.matches(choice):
                 idle.worker.join()
-            if not idle or idle.choice != choice or idle.phase != "ready":
+            if not idle or not idle.matches(choice) or idle.phase != "ready":
                 if idle:
                     idle.release(server)
                 server.preload = idle = LivePreload(server, choice)
