@@ -38,6 +38,8 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <label><input id="partials" type="checkbox" checked> Показывать слова по ходу речи</label>
 <label><input id="voices" type="checkbox"> Различать голоса внутри каждого источника</label>
 <small>Номера спикеров появляются после обработки фразы. Короткие реплики могут остаться без номера.</small>
+<label><input id="refine" type="checkbox"> Уточнить текст и спикеров после остановки</label>
+<small>Для этого программа временно запишет звук на диск и обработает каждую дорожку целиком. Номера спикеров могут измениться. Исходный TXT сохранится.</small>
 <small>Курсивом показаны слова, которые ещё уточняются. После паузы или через 12 секунд фраза сохраняется в TXT.</small>
 <button>Начать</button></fieldset></form>
 <section><strong role="status" id="status">Готово к записи</strong><small id="folder"></small>
@@ -168,7 +170,15 @@ async function stop(s) {
     s.streams.forEach(({stream}) => stream.getTracks().forEach(t=>t.stop()));
     if(s.ctx) await s.ctx.close();
     await s.queue;
-    if(s.session) await request('stop',{session:s.session});
+    if(s.session) {
+      const refine = el('refine').checked && !s.error;
+      if (refine) message('Запись остановлена. Уточняем текст и спикеров по всей записи…');
+      const result = await request('stop',{session:s.session,refine:Number(refine)});
+      if (result.txt) {
+        el('lines').textContent = result.text;
+        el('download').href = result.txt;
+      }
+    }
   } catch(e) { s.error ||= e.message; }
   finally {
     s.streams.forEach(({stream}) => stream.getTracks().forEach(t=>t.stop()));
@@ -215,7 +225,7 @@ el('form').onsubmit = async ev => {
     await s.ctx.audioWorklet.addModule('capture.js');
     el('warning').textContent='';
     const data=await request('start',{device:el('device').value,language:el('language').value,
-      profile:el('profile').value,voices:Number(el('voices').checked)});
+      profile:el('profile').value,voices:Number(el('voices').checked),refine:Number(el('refine').checked)});
     s.session=data.session;
     s.cpu=data.device === 'cpu';
     s.info=data.device.toUpperCase()+' · '+data.model+' · '+data.engine;

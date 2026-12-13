@@ -5,6 +5,7 @@ import re
 import secrets
 import tempfile
 import threading
+import wave
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -121,6 +122,42 @@ class LiveSession:
         self.sequence = 0
         self.voices = Voices() if options.get("voices") == ["1"] else None
         self.warning = ""
+        self.recording = (tempfile.TemporaryDirectory()
+                          if options.get("refine") == ["1"] else None)
+        self.tracks = {}
+        self.offsets = {}
+
+    def record(self, source, millis, raw):
+        if source not in self.tracks:
+            path = Path(self.recording.name) / f"{source}.wav"
+            stream = wave.open(str(path), "wb")
+            stream.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "PCM"))
+            self.tracks[source] = stream
+            self.offsets[source] = millis
+        self.tracks[source].writeframes(raw)
+
+    def refine(self):
+        from .browser import process
+        options = {"format": ["lecture"], "language": [self.language],
+                   "device": ["auto" if self.auto else "cpu"]}
+        rows = []
+        for source, stream in self.tracks.items():
+            stream.close()
+            path = Path(self.recording.name) / f"{source}.wav"
+            _, checkpoint = process(path, self.folder, options, lambda event: None)
+            state = json.loads(checkpoint.read_text(encoding="utf-8"))
+            numbers = {}
+            for segment in state["segments"]:
+                identity = segment.get("speaker")
+                number = numbers.setdefault(identity, len(numbers) + 1) if identity else None
+                millis = self.offsets[source] + round(segment["start"] * 1000)
+                rows.append((millis, caption(source, millis, segment["text"].strip(), number)))
+        if not rows:
+            raise ValueError("Нет речи для уточнения.")
+        rows.sort(key=lambda row: row[0])
+        report = self.folder / "refined.txt"
+        report.write_text("".join(line + "\n" for _, line in rows), encoding="utf-8")
+        return report
 
     def renew(self, server):
         if self.timer:
@@ -135,13 +172,21 @@ class LiveSession:
         self.timer = timer
         timer.start()
 
-    def close(self, server):
+    def release_models(self):
         self.timer.cancel()
+        self.voices = None
         self.backend.model = None
         if self.backend.device == "cuda":
             import torch
             torch.cuda.empty_cache()
+
+    def close(self, server):
+        self.release_models()
         server.live = None
+        for stream in self.tracks.values():
+            stream.close()
+        if self.recording:
+            self.recording.cleanup()
 
     def recognise(self, raw, options, *, preview=False):
         import numpy as np
@@ -150,6 +195,8 @@ class LiveSession:
         if (source not in ("mic", "shared") or millis < 0 or
                 (not preview and int(options.get("seq", ["-1"])[0]) != self.sequence)):
             raise ValueError("Нарушена последовательность фрагментов.")
+        if self.recording and not preview:
+            self.record(source, millis, raw)
         audio = np.frombuffer(raw, dtype="<i2").astype("float32") / 32768
         line = ""
         if np.max(np.abs(audio)) > .0005:
@@ -206,8 +253,16 @@ def handle_live(handler, action, options):
             if session.warning:
                 response["warning"] = session.warning
         elif action == "stop":
-            session.close(server)
             response = {"stopped": True}
+            try:
+                if session.recording and session.tracks and options.get("refine") == ["1"]:
+                    session.release_models()
+                    report = session.refine()
+                    link = server.route + secrets.token_urlsafe(20)
+                    server.files[link] = report
+                    response.update(txt=link, text=report.read_text(encoding="utf-8"))
+            finally:
+                session.close(server)
         else:
             handler.send_error(404)
             return
