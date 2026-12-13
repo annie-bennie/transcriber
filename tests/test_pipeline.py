@@ -850,12 +850,32 @@ with TemporaryDirectory() as output:
     session.backend.transcribe.return_value.text = "draft"
     track = {"track": ["mic"], "ms": ["0"]}
     samples = np.full(16000, 2000, dtype="<i2").tobytes()
-    session.recognise(samples, track, preview=True)
+    session.accept(samples, track, preview=True)
     check("preview leaves the transcript empty", session.path.read_bytes(), b"")
     session.backend.transcribe.return_value.text = "final"
-    line = session.recognise(samples, dict(track, seq=["0"]))
+    session.accept(samples, dict(track, seq=["0"]))
+    line = session.collect(wait=True)[0]["line"]
     check("only the completed phrase is saved", session.path.read_text(encoding="utf-8"),
           line + "\n")
+    session.timer = Mock()
+    session.backend.device = "cpu"
+    session.close(Mock())
+
+with TemporaryDirectory() as output:
+    session = LiveSession(Mock(output=output), {"device": ["cpu"]})
+    session.timer = Mock()
+    gate = threading.Event()
+    folder = Path(session.buffer.name)
+    session.decoder.submit(gate.wait, 10)
+    for i in range(40):
+        session.accept(bytes(320), dict(track, seq=[str(i)]))
+    check("slow decoder leaves all queued audio on disk", len(list(folder.iterdir())), 40)
+    check("collection does not block recording", session.collect(), [])
+    gate.set()
+    check("backlog drains past the old cutoff", len(session.collect(wait=True)), 40)
+    check("processed audio is removed", list(folder.iterdir()), [])
+    session.close(Mock())
+    check("session cleanup removes the buffer", folder.exists(), False)
 
 with TemporaryDirectory() as output:
     session = LiveSession(Mock(output=output), {"device": ["cpu"], "voices": ["1"]})
@@ -871,9 +891,10 @@ with TemporaryDirectory() as output:
         session.preparing.result(timeout=5)
         cached.assert_called_once_with("base")
         session.backend.load.assert_called_once()
-        session.recognise(samples, track, preview=True)
+        session.accept(samples, track, preview=True)
         check("preview independent of speaker preparation", session.warning, "")
-        line = session.recognise(samples, dict(track, seq=["0"]))
+        session.accept(samples, dict(track, seq=["0"]))
+        line = session.collect(wait=True)[0]["line"]
         check("speaker preparation failure preserves speech", line.endswith("hello"), True)
         check("speaker preparation failure falls back to sources", session.voices, None)
     session.release_models()

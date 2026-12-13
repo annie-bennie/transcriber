@@ -48,6 +48,7 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <small id="readiness" role="status" hidden></small>
 <progress id="preparing" hidden aria-label="Подготовка модели"></progress>
 <div id="levels"></div>
+<small>Пока идёт распознавание, фрагменты звука временно хранятся на диске.</small>
 <small id="warning"></small>
 <div id="transcript" tabindex="0" role="region" aria-label="Текст разговора">
 <article id="lines"></article>
@@ -80,7 +81,7 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <label><input id="voices" type="checkbox"> Различать голоса внутри каждого источника</label>
 <small>По умолчанию микрофон и звук встречи подписаны отдельно. Включите эту опцию, если через один источник говорят несколько человек.</small>
 <label><input id="refine" type="checkbox"> Уточнить текст и спикеров после остановки</label>
-<small>Для этого программа временно запишет звук на диск и обработает каждую дорожку целиком. Номера спикеров могут измениться. Исходный TXT сохранится.</small>
+<small>Для уточнения программа временно сохранит дорожки целиком. Номера спикеров могут измениться. Исходный TXT сохранится.</small>
 <small>Слова курсивом ещё уточняются. После паузы программа завершает фразу и сохраняет её в TXT. Если пауз нет, запись делится на фрагменты по 8 секунд на CUDA и по 12 секунд на других устройствах.</small>
 </fieldset></details></form>
 </main>
@@ -259,6 +260,31 @@ function previewNext(s) {
     }
   });
 }
+async function collect(s) {
+  const {rows,warning} = await request('results',{session:s.session});
+  if (warning) el('warning').textContent = warning;
+  const follow = following();
+  for (const {track,line} of rows) {
+    el('draft-'+track).textContent = '';
+    delete s.drafts[track];
+    if (line) el('lines').append(line+'\n');
+    s.pending--;
+  }
+  if (rows.length && follow) scrollToEnd();
+  status(s);
+}
+function pollResults(s) {
+  if (s.poll || s.stopping || !s.pending || s.error) return;
+  s.poll = setTimeout(() => {
+    s.queue = s.queue.then(async () => {
+      try {
+        if (!s.error) await collect(s);
+      } catch(e) { s.error=e.message; void stop(s); }
+      s.poll = null;
+      pollResults(s);
+    });
+  }, s.cpu ? 300 : 100);
+}
 function enqueue(s, track, data) {
   if (s.error || !s.session) return;
   if (data.preview) {
@@ -273,27 +299,15 @@ function enqueue(s, track, data) {
   s.queue = s.queue.then(async () => {
     if (s.error) return;
     try {
-      const result = await request('chunk',{session:s.session, track, ms:data.ms, seq},data.pcm);
-      if (result.warning) el('warning').textContent = result.warning;
-      const follow = following();
-      el('draft-'+track).textContent = '';
-      delete s.drafts[track];
-      if (result.line) {
-        const lines=el('lines');
-        lines.append(result.line+'\n');
-        if(follow) scrollToEnd();
-      }
+      await request('chunk',{session:s.session, track, ms:data.ms, seq},data.pcm);
+      pollResults(s);
     } catch (e) { s.error=e.message; void stop(s); }
-    finally { s.pending--; status(s); }
   });
-  if (s.pending >= 30 && !s.stopping) {
-    s.warning='Захват остановлен: распознавание отстаёт. Попробуйте модель base.';
-    void stop(s);
-  }
 }
 async function stop(s) {
   if (!s || s.stopping) return;
   s.stopping=true;
+  clearTimeout(s.poll);
   el('stop').disabled=true;
   status(s);
   try {
@@ -302,6 +316,12 @@ async function stop(s) {
     if(s.ctx) await s.ctx.close();
     await s.queue;
     if(s.session) {
+      try {
+        while (s.pending && !s.error) {
+          await collect(s);
+          if (s.pending) await new Promise(resolve => setTimeout(resolve,200));
+        }
+      } catch(e) { s.error=e.message; }
       const refine = el('refine').checked && !s.error;
       if (refine) message('Запись остановлена. Уточняем текст и спикеров по всей записи…');
       const result = await request('stop',{session:s.session,refine:Number(refine)});
