@@ -67,6 +67,7 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <label>Устройство<select id="device"><option value="auto">Авто · GPU → CPU</option><option value="cpu">CPU</option></select></label>
 <label>Модель<select id="profile"><option value="auto">Основная · turbo</option>
 <option value="fast">Быстрее · base</option></select></label></div>
+<small>На CUDA сохранённая модель turbo загружается при открытии страницы. Можно начинать сразу. Если запись не начнётся за 2 минуты, программа освободит память модели.</small>
 <label><input id="partials" type="checkbox" checked> Показывать слова по ходу речи</label>
 <label><input id="voices" type="checkbox"> Различать голоса внутри каждого источника</label>
 <small>По умолчанию микрофон и звук встречи подписаны отдельно. Включите эту опцию, если через один источник говорят несколько человек.</small>
@@ -82,6 +83,20 @@ if (location.protocol === 'file:') {
   el('launchHelp').hidden = false;
 }
 let run = null;
+let preparation = Promise.resolve();
+if (location.protocol !== 'file:') {
+  const prepare = () => {
+    const turbo = el('device').value === 'auto' && el('profile').value === 'auto';
+    if (!run) preparation = preparation.then(() =>
+      request(turbo ? 'preload' : 'unload', {})).catch(() => {});
+  };
+  window.addEventListener('pageshow', prepare);
+  el('device').addEventListener('change', prepare);
+  el('profile').addEventListener('change', prepare);
+  window.addEventListener('pagehide', () => {
+    if (!run) navigator.sendBeacon('live/unload');
+  });
+}
 const message = text => { el('status').textContent = text; };
 function summarize() {
   const source = el('source').selectedOptions[0].textContent;
@@ -300,6 +315,7 @@ el('form').onsubmit = async ev => {
     s.ctx=new AudioContext({sampleRate:16000});
     await s.ctx.resume();
     await s.ctx.audioWorklet.addModule('capture.js');
+    await preparation; // Only the scheduling request, not the model load.
     el('warning').textContent='';
     const data=await request('start',{device:el('device').value,language:el('language').value,
       profile:el('profile').value,voices:Number(el('voices').checked),refine:Number(el('refine').checked)});
