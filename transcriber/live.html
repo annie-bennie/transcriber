@@ -10,7 +10,22 @@ label{display:block;font-weight:600;margin-bottom:12px}.row label{flex:1 1 190px
 select,input,button{width:100%;font:inherit;border:1px solid #9cafb3;border-radius:8px;padding:9px}
 button{width:auto;background:#08695f;color:white;cursor:pointer;border:none;padding:10px 20px}
 button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px}
-#lines{white-space:pre-wrap;overflow:auto;max-height:46vh}#status,#folder{overflow-wrap:anywhere}
+#transcript{height:clamp(210px,44vh,540px);overflow:auto;padding:16px 0;line-height:1.75;
+  border-block:1px solid #d5dfdf;overflow-wrap:anywhere;scrollbar-gutter:stable}
+#lines{white-space:pre-wrap}#status,#folder{overflow-wrap:anywhere}
+#transcript:has(#lines:empty):has(#draft-mic:empty):has(#draft-shared:empty)::before{
+  content:"Здесь появится текст разговора";color:#647879}
+summary{cursor:pointer;font-weight:600;color:#08695f;padding:12px 0}
+summary:focus-visible,button:focus-visible{outline:3px solid #72bbae;outline-offset:3px}
+#preferences{border:1px solid #d5dfdf;border-radius:14px;background:white;padding:2px 20px}
+#preferences fieldset{border:0;padding:5px 0;margin:0}
+#sourceSummary{font-size:14px;font-weight:400;color:#50656c;margin-left:10px}
+#startLive{margin-right:auto}nav{margin-top:16px}
+#stop{background:#a7303a}#stop:disabled,#startLive:disabled,[hidden],#folder:empty,#warning:empty{display:none}
+#folder{margin:12px 0 0}#levels{display:flex;flex-wrap:wrap;gap:12px;font-size:14px}
+#levels label{margin:6px 0;font-weight:400}#warning{color:#934119}
+h1{font-size:clamp(22px,4vw,30px);margin:18px 0}
+@media(max-width:540px){body{padding:14px 10px}section{padding:14px}#sourceSummary{display:block;margin-left:0}}
 input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-space:pre-wrap}
 #drafts span{color:#182d36;font-style:normal}
 #drafts:not(:empty)>div:not(:empty){border-left:3px solid #80b6ac;padding-left:9px;margin-top:8px}
@@ -22,7 +37,24 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <p>Для запуска из терминала используйте <code>transcribe --ui</code>.</p></section>
 <main>
 <h1>Распознавание вживую</h1>
-<form id="form"><fieldset id="settings">
+<section>
+<strong role="status" id="status">Готово к записи</strong>
+<div id="levels"></div>
+<small id="warning"></small>
+<div id="transcript" tabindex="0" role="region" aria-label="Текст разговора">
+<article id="lines"></article>
+<aside id="drafts" aria-label="Предварительные слова"><div id="draft-mic"></div><div id="draft-shared"></div></aside>
+</div>
+<nav><button id="startLive" type="submit" form="form">Начать</button>
+<button type="button" id="stop" disabled>Остановить</button><a id="download" hidden>Скачать TXT</a></nav>
+<details id="names" hidden><summary>Имена спикеров</summary>
+<small>Изменения видны в тексте и в скачиваемой копии TXT. Исходный файл остаётся в папке записи.</small>
+<div id="speakers"></div></details>
+<small id="folder"></small>
+</section>
+<form id="form">
+<details id="preferences"><summary>Настройки <span id="sourceSummary"></span></summary>
+<fieldset id="settings">
 <label>Источник звука<select id="source">
 <option value="mic">Микрофон</option><option value="both">Микрофон и звук встречи</option>
 <option value="shared">Только звук встречи</option></select></label>
@@ -37,20 +69,11 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <option value="fast">Быстрее · base</option></select></label></div>
 <label><input id="partials" type="checkbox" checked> Показывать слова по ходу речи</label>
 <label><input id="voices" type="checkbox"> Различать голоса внутри каждого источника</label>
-<small>Номера спикеров появляются после обработки фразы. Короткие реплики могут остаться без номера.</small>
+<small>По умолчанию микрофон и звук встречи подписаны отдельно. Включите эту опцию, если через один источник говорят несколько человек.</small>
 <label><input id="refine" type="checkbox"> Уточнить текст и спикеров после остановки</label>
 <small>Для этого программа временно запишет звук на диск и обработает каждую дорожку целиком. Номера спикеров могут измениться. Исходный TXT сохранится.</small>
 <small>Курсивом показаны слова, которые ещё уточняются. После паузы или через 12 секунд фраза сохраняется в TXT.</small>
-<button>Начать</button></fieldset></form>
-<section><strong role="status" id="status">Готово к записи</strong><small id="folder"></small>
-<div id="levels"></div>
-<small id="warning"></small>
-<nav><button type="button" id="stop" disabled>Остановить</button><a id="download" hidden>Скачать TXT</a></nav>
-<details id="names" hidden><summary>Имена спикеров</summary>
-<small>Изменения видны в тексте и в скачиваемой копии TXT. Исходный файл остаётся в папке записи.</small>
-<div id="speakers"></div></details>
-<article id="lines" tabindex="0"></article>
-<aside id="drafts" aria-label="Предварительные слова"><div id="draft-mic"></div><div id="draft-shared"></div></aside></section>
+</fieldset></details></form>
 </main>
 <script>
 const el = id => document.getElementById(id);
@@ -60,6 +83,13 @@ if (location.protocol === 'file:') {
 }
 let run = null;
 const message = text => { el('status').textContent = text; };
+function summarize() {
+  const source = el('source').selectedOptions[0].textContent;
+  el('sourceSummary').textContent = source + (el('voices').checked ? ' · по голосам' : ' · по источникам');
+}
+el('form').addEventListener('change', summarize);
+el('form').addEventListener('invalid', () => { el('preferences').open = true; }, true);
+summarize();
 el('source').onchange = () => {
   const sharedOnly = el('source').value === 'shared';
   el('micBox').hidden = sharedOnly;
@@ -118,7 +148,15 @@ function status(s) {
   const caption = s.stopping ? 'Завершение' : 'Идёт запись';
   message(caption + ' · ' + s.info + ' · фрагментов в очереди: ' + s.pending);
 }
+function following() {
+  const panel = el('transcript');
+  return panel.scrollHeight - panel.clientHeight - panel.scrollTop < 36;
+}
+function scrollToEnd() {
+  el('transcript').scrollTop = el('transcript').scrollHeight;
+}
 function showDraft(s, track, line) {
+  const follow = following();
   const box = el('draft-'+track);
   const words = line.trim().split(/\s+/);
   const draft = s.drafts[track] ||= {previous:[], fixed:[]};
@@ -134,6 +172,7 @@ function showDraft(s, track, line) {
   const prefix = draft.fixed.join(' ');
   if (box.firstChild.textContent !== prefix) box.firstChild.textContent = prefix;
   box.lastChild.data = (prefix ? ' ' : '') + words.slice(draft.fixed.length).join(' ');
+  if (follow) scrollToEnd();
 }
 function previewNext(s) {
   if (s.previewing || s.pending || s.stopping || s.error || !s.latest.size ||
@@ -172,13 +211,13 @@ function enqueue(s, track, data) {
     try {
       const result = await request('chunk',{session:s.session, track, ms:data.ms, seq},data.pcm);
       if (result.warning) el('warning').textContent = result.warning;
+      const follow = following();
       el('draft-'+track).textContent = '';
       delete s.drafts[track];
       if (result.line) {
         const lines=el('lines');
-        const follow=lines.scrollHeight-lines.clientHeight-lines.scrollTop<30;
         lines.append(result.line+'\n');
-        if(follow) lines.scrollTop=lines.scrollHeight;
+        if(follow) scrollToEnd();
       }
     } catch (e) { s.error=e.message; void stop(s); }
     finally { s.pending--; status(s); }
@@ -212,6 +251,8 @@ async function stop(s) {
     s.streams.forEach(({stream}) => stream.getTracks().forEach(t=>t.stop()));
     message(s.error ? 'Ошибка · '+s.error : s.warning || 'Запись завершена');
     editNames();
+    el('startLive').disabled=false;
+    el('levels').replaceChildren();
     el('settings').disabled=false;
     run=null;
   }
@@ -226,6 +267,9 @@ el('form').onsubmit = async ev => {
   s.nextPreview = 0;
   el('draft-mic').textContent = el('draft-shared').textContent = '';
   el('settings').disabled=true;
+  el('startLive').disabled=true;
+  el('preferences').open=false;
+  el('transcript').scrollIntoView({block:'nearest'});
   el('names').hidden=true;
   el('speakers').replaceChildren();
   if (el('download').href.startsWith('blob:')) URL.revokeObjectURL(el('download').href);
