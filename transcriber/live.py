@@ -57,6 +57,7 @@ class Voices:
 
     def __init__(self):
         self.centres = {"mic": [], "shared": []}
+        self.recent = {"mic": [], "shared": []}
         self.embedder = None
 
     def identify(self, source, samples):
@@ -74,18 +75,30 @@ class Voices:
         length = np.linalg.norm(vector)
         if not np.isfinite(length) or not length:
             return None
-        vector = vector / length
+        return self.match(source, vector / length, len(samples) / SAMPLE_RATE)
+
+    def match(self, source, vector, duration):
+        import numpy as np
+
         centres = self.centres[source]
+        recent = self.recent[source]
         scores = [float(vector @ centre) for centre in centres]
-        if not scores or max(scores) < .40:
-            if len(samples) < SAMPLE_RATE * 1.5:
+        # A change in intonation can move a voice away from its running average.
+        # Give recent samples a smaller vote than the accumulated reference.
+        for index, sample in recent:
+            scores[index] = max(scores[index], float(vector @ sample) - .08)
+        if not scores or max(scores) < .30:
+            if duration < 2:
                 return None
+            index = len(centres)
             centres.append(vector)
-            return len(centres)
-        index = int(np.argmax(scores))
-        if scores[index] >= .55:
-            updated = centres[index] * .8 + vector * .2
-            centres[index] = updated / np.linalg.norm(updated)
+        else:
+            index = int(np.argmax(scores))
+            if scores[index] > .42:
+                updated = centres[index] * .65 + vector * .35
+                centres[index] = updated / np.linalg.norm(updated)
+        recent.append((index, vector))
+        del recent[:-3]
         return index + 1
 
     def label(self, source, millis, audio, segments):
