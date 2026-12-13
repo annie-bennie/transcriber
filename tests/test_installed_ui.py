@@ -80,6 +80,8 @@ def verify(folder):
             assert not page.locator("#refine").is_checked()
             page.select_option("#device", "cpu")
             page.locator('#readiness[data-phase="deferred"]').wait_for()
+            # Keep CI offline. Only bypass the download, not the capture/session APIs.
+            page.route("**/live/prepare?*", lambda route: route.fulfill(json={"ready": True}))
             with page.expect_response(lambda r: "/live/chunk?" in r.url) as first_chunk:
                 page.get_by_role("button", name="Начать").click()
             response = first_chunk.value.json()
