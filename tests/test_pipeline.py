@@ -878,6 +878,31 @@ with TemporaryDirectory() as output:
     check("session cleanup removes the buffer", folder.exists(), False)
 
 with TemporaryDirectory() as output:
+    with (
+        patch("transcriber.live.find_spec", return_value=True),
+        patch("psutil.cpu_count", return_value=8),
+        patch("os.cpu_count", return_value=8),
+    ):
+        dual = LiveSession(Mock(output=output), {"device": ["cpu"], "dual": ["1"]})
+    dual.timer = Mock()
+    gate = threading.Event()
+
+    def decode_out_of_order(path):
+        if path.stem == "0":
+            gate.wait(5)
+        return Mock(text=path.stem)
+
+    dual.decode_file = decode_out_of_order
+    dual.accept(samples, dict(track, seq=["0"]))
+    dual.accept(samples, dict(track, track=["shared"], seq=["1"]))
+    dual.pending[-1][-1].result(timeout=3)
+    check("second source finished first but waits for first", dual.collect(), [])
+    gate.set()
+    check("parallel results preserve order", [r["track"] for r in dual.collect(wait=True)],
+          ["mic", "shared"])
+    dual.close(Mock())
+
+with TemporaryDirectory() as output:
     session = LiveSession(Mock(output=output), {"device": ["cpu"], "voices": ["1"]})
     session.optimized_cpu = False
     session.backend = Mock(device="mps", model_name="base")
