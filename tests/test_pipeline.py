@@ -778,10 +778,12 @@ second = np.array([0., 0., 1.])
 check("brief unknown speech does not create a speaker", voices.match("mic", first, 1), None)
 check("first reference", voices.match("mic", first, 4), 1)
 check("changed intonation", voices.match("mic", np.array([.4, .9165, 0.]), 3), 1)
-check("recent voice prevents a split", voices.match("mic", np.array([0., 1., 0.]), 3), 1)
+check("recent voice resolves short reply", voices.match("mic", np.array([0., 1., 0.]), 1.5), 1)
+check("tentative match leaves history intact", len(voices.recent["mic"]), 2)
 check("distinct voice", voices.match("mic", second, 4), 2)
 check("independent source numbering", voices.match("shared", second, 4), 1)
 check("returning voice", voices.match("mic", first, 4), 1)
+check("long turn needs a stable match", voices.match("mic", np.array([0., 1., 0.]), 3), 3)
 
 with TemporaryDirectory() as output:
     session = LiveSession(Mock(output=output), {"device": ["cpu"]})
