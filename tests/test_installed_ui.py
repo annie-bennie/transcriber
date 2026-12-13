@@ -72,6 +72,11 @@ def verify(folder):
                     return out.stream;
                 };
             }""")
+            assert page.locator("#preferences").get_attribute("open") is None
+            assert page.locator("#transcript").is_visible()
+            page.locator("#preferences summary").click()
+            assert not page.locator("#voices").is_checked()
+            assert not page.locator("#refine").is_checked()
             page.select_option("#device", "cpu")
             with page.expect_response(lambda r: "/live/chunk?" in r.url) as first_chunk:
                 page.get_by_role("button", name="Начать").click()
