@@ -39,7 +39,7 @@ from transcriber.compat import from_pretrained
 from transcriber.config import LOUDNESS_NOTABLE_DB, PITCH_NOTABLE_SEMITONES, SILENCE_FLOOR_DB
 from transcriber.diarizen import interpreter
 from transcriber.emotion import DEVIATION_GUIDE, EMOTION_DIMENSION_GUIDE, EMOTION_DIMENSIONS
-from transcriber.live import LiveSession
+from transcriber.live import LiveSession, Voices
 from transcriber.logging import software_versions
 from transcriber.network import hub_reachable, prefer_local_models
 from transcriber.render import render_lecture, transcript_path
@@ -771,6 +771,17 @@ check("live whisper phrase", progress("[00:00.000 --> 00:03.500]  hello"),
 check("browser recording duration", progress("[  1.2s]   recording duration: 01:30"),
       {"recording duration": "01:30"})
 check("browser ignores other logs", progress("unrelated"), None)
+
+voices = Voices()
+first = np.array([1., 0., 0.])
+second = np.array([0., 0., 1.])
+check("brief unknown speech does not create a speaker", voices.match("mic", first, 1), None)
+check("first reference", voices.match("mic", first, 4), 1)
+check("changed intonation", voices.match("mic", np.array([.4, .9165, 0.]), 3), 1)
+check("recent voice prevents a split", voices.match("mic", np.array([0., 1., 0.]), 3), 1)
+check("distinct voice", voices.match("mic", second, 4), 2)
+check("independent source numbering", voices.match("shared", second, 4), 1)
+check("returning voice", voices.match("mic", first, 4), 1)
 
 with TemporaryDirectory() as output:
     session = LiveSession(Mock(output=output), {"device": ["cpu"]})
