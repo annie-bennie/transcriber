@@ -830,6 +830,20 @@ with TemporaryDirectory() as output:
         idle.release(server)
         whisper.load_model.assert_not_called()
 
+    with patch("transcriber.live.live_backend") as create:
+        selected = ("cpu", "base")
+        idle = LivePreload(server, selected)
+        idle.worker.join()
+        create.assert_called_once_with(*selected)
+        create.return_value.load.assert_called_once()
+        check("explicit preparation waits for selected model", idle.phase, "ready")
+        idle.release(server)
+        create.return_value.load.side_effect = OSError("no space")
+        idle = LivePreload(server, selected)
+        idle.worker.join()
+        check("download failure is visible before capture", idle.error, "no space")
+        idle.release(server)
+
 with TemporaryDirectory() as output:
     session = LiveSession(Mock(output=output), {"device": ["cpu"]})
     session.backend = Mock(device="cuda")

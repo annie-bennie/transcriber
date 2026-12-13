@@ -46,6 +46,7 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <section>
 <strong role="status" id="status">Можно начинать запись</strong>
 <small id="readiness" role="status" hidden></small>
+<progress id="preparing" hidden aria-label="Подготовка модели"></progress>
 <div id="levels"></div>
 <small id="warning"></small>
 <div id="transcript" tabindex="0" role="region" aria-label="Текст разговора">
@@ -74,7 +75,7 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <label>Устройство<select id="device"><option value="auto">Авто · GPU → CPU</option><option value="cpu">CPU</option></select></label>
 <label>Модель<select id="profile"><option value="auto">Основная · turbo</option>
 <option value="fast">Быстрее · base</option></select></label></div>
-<small>На CUDA сохранённая модель turbo загружается при открытии страницы. Можно начинать сразу. Если запись не начнётся за 2 минуты, программа освободит память модели.</small>
+<small>При первом запуске программа скачает выбранную модель до начала записи. На CUDA сохранённая turbo загружается заранее. После двух минут ожидания память освобождается.</small>
 <label><input id="partials" type="checkbox" checked> Показывать слова по ходу речи</label>
 <label><input id="voices" type="checkbox"> Различать голоса внутри каждого источника</label>
 <small>По умолчанию микрофон и звук встречи подписаны отдельно. Включите эту опцию, если через один источник говорят несколько человек.</small>
@@ -96,8 +97,9 @@ const phases = {
   verifying:'Проверяем файл модели turbo…',
   loading:'Загружаем turbo на GPU…',
   warming:'Прогреваем turbo…',
-  ready:'Модель turbo готова · CUDA',
-  deferred:'Модель загрузится при распознавании'
+  ready:'Модель готова',
+  fetching:'Скачиваем недостающие файлы и загружаем модель…',
+  deferred:'Подготовим модель перед началом записи'
 };
 let pollTimer, generation = 0;
 function readiness(phase) {
@@ -323,10 +325,53 @@ async function stop(s) {
   }
 }
 el('stop').onclick = () => stop(run);
+async function prepareRecording() {
+  const started = performance.now();
+  const id = generation;
+  const bar = el('preparing');
+  bar.hidden = false;
+  message('Подготовка модели · запись ещё не идёт');
+  readiness('checking');
+  const timer = setInterval(async () => {
+    try {
+      const {phase} = await (await fetch('live/readiness')).json();
+      if (id !== generation || bar.hidden) return;
+      readiness(phases[phase] ? phase : 'checking');
+      message('Подготовка модели · ' + Math.floor((performance.now()-started)/1000) +
+              ' с · запись ещё не идёт');
+    } catch { /* The preparation request reports failures. */ }
+  }, 500);
+  try {
+    await preparation;
+    await request('prepare',{device:el('device').value,profile:el('profile').value});
+  } finally {
+    clearInterval(timer);
+    bar.hidden = true;
+    readiness('');
+  }
+}
 el('form').onsubmit = async ev => {
   ev.preventDefault();
   if(run) return;
   stopPolling();
+  el('settings').disabled=true;
+  el('startLive').disabled=true;
+  try {
+    await prepareRecording();
+  } catch(e) {
+    message('Запись не началась · '+e.message);
+    return;
+  } finally {
+    el('settings').disabled=false;
+    el('startLive').disabled=false;
+  }
+  // The screen picker requires a fresh user gesture after a long download.
+  if (el('source').value!=='mic' && !el('meetingDevice').value &&
+      navigator.userActivation && !navigator.userActivation.isActive) {
+    message('Модель готова. Нажмите «Начать», чтобы выбрать окно встречи.');
+    pollModel(generation);
+    return;
+  }
   const s=run={streams:[], nodes:[], queue:Promise.resolve(), pending:0, seq:0,info:''};
   s.latest = new Map();
   s.drafts = {};
@@ -366,7 +411,6 @@ el('form').onsubmit = async ev => {
     s.ctx=new AudioContext({sampleRate:16000});
     await s.ctx.resume();
     await s.ctx.audioWorklet.addModule('capture.js');
-    await preparation; // Only the scheduling request, not the model load.
     el('warning').textContent='';
     const data=await request('start',{device:el('device').value,language:el('language').value,
       profile:el('profile').value,voices:Number(el('voices').checked),refine:Number(el('refine').checked)});

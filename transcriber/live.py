@@ -17,12 +17,31 @@ from .compat import default_device, patch_torchaudio
 from .config import SAMPLE_RATE
 
 
+def live_choice(options):
+    device = options.get("device", ["auto"])[0]
+    profile = options.get("profile", ["auto"])[0]
+    if device not in ("cpu", "auto") or profile not in ("auto", "quality", "fast"):
+        raise ValueError("Проверьте настройки распознавания.")
+    return device, "base" if profile == "fast" else "turbo"
+
+
+def live_backend(device, model):
+    if device == "auto":
+        device = default_device()
+    if device == "cpu" and find_spec("faster_whisper") is not None:
+        return LiveCPUWhisper(model)
+    return make_backend("whisper", model, device)
+
+
 class LivePreload:
-    """One idle CUDA backend. Ownership changes only under server.busy."""
+    """Speculative local warmup or explicit preparation before microphone capture."""
 
     loading = threading.Lock()
 
-    def __init__(self, server):
+    def __init__(self, server, choice=None):
+        self.choice = choice or ("auto", "turbo")
+        self.explicit = choice is not None
+        self.error = ""
         self.backend = make_backend("whisper", "turbo", "cuda")
         self.phase = "checking"
         self.cancelled = threading.Event()
@@ -37,14 +56,27 @@ class LivePreload:
         self.timer = threading.Timer(120, expire)
         self.timer.daemon = True
         self.worker.start()
-        self.timer.start()
 
     def load(self):
         # A quick settings toggle can cancel a load already inside torch.
         with self.loading:
-            self._load_cached()
-            if self.phase != "ready":
-                self.phase = "deferred"
+            if self.explicit:
+                try:
+                    self.backend = live_backend(*self.choice)
+                    if not self.cancelled.is_set():
+                        self.phase = "fetching"
+                        self.backend.load()
+                        self.phase = "ready"
+                except Exception as exc:
+                    self.error = str(exc) or type(exc).__name__
+                    self.phase = "failed"
+            else:
+                self._load_cached()
+                if self.phase != "ready":
+                    self.phase = "deferred"
+            # A first download can take longer than the idle timeout.
+            if not self.cancelled.is_set() and not self.claimed.is_set():
+                self.timer.start()
 
     def _load_cached(self):
         try:
@@ -122,7 +154,7 @@ class LiveCPUWhisper:
         self.model_name = model
         self.model = None
 
-    def transcribe(self, audio, language):
+    def load(self):
         if self.model is None:
             import ctranslate2
             import psutil
@@ -133,6 +165,9 @@ class LiveCPUWhisper:
                          else "float32")
             self.model = WhisperModel(self.model_name, device="cpu", compute_type=precision,
                                       cpu_threads=threads)
+
+    def transcribe(self, audio, language):
+        self.load()
         segments, _ = self.model.transcribe(audio, language=language, beam_size=1,
                                             temperature=0, condition_on_previous_text=False)
         parts = [{"start": seg.start, "end": seg.end, "text": seg.text.strip(), "words": []}
@@ -220,16 +255,10 @@ class LiveSession:
         self.language = options.get("language", ["ru"])[0]
         if not re.fullmatch("[a-z]{2,3}", self.language):
             raise ValueError("Проверьте код языка.")
-        device = options.get("device", ["auto"])[0]
-        profile = options.get("profile", ["auto"])[0]
-        if device not in ("cpu", "auto") or profile not in ("auto", "quality", "fast"):
-            raise ValueError("Проверьте настройки распознавания.")
-        self.auto = device == "auto"
-        device = default_device() if self.auto else "cpu"
-        model = "base" if profile == "fast" else "turbo"
-        self.optimized_cpu = device == "cpu" and find_spec("faster_whisper") is not None
-        self.backend = (LiveCPUWhisper(model) if self.optimized_cpu
-                        else make_backend("whisper", model, device))
+        self.choice = live_choice(options)
+        self.auto = self.choice[0] == "auto"
+        self.backend = live_backend(*self.choice)
+        self.optimized_cpu = isinstance(self.backend, LiveCPUWhisper)
         self.token = secrets.token_urlsafe(24)
         self.folder = Path(tempfile.mkdtemp(prefix="live-", dir=server.output))
         self.path = self.folder / "transcript.txt"
@@ -248,7 +277,8 @@ class LiveSession:
 
     def prepare(self, server=None):
         idle = server.preload if server else None
-        if idle and self.backend.device == "cuda" and self.backend.model_name == "turbo":
+        if (idle and idle.choice == self.choice and
+                idle.backend.device == self.backend.device):
             server.preload = None
             idle.timer.cancel()
             idle.claimed.set()
@@ -369,7 +399,7 @@ class LiveSession:
 def handle_live(handler, action, options):
     server = handler.server
     session = server.live
-    if action == "start" and session:
+    if action in ("start", "prepare") and session:
         handler.send_error(409)
         return
     if action in ("preload", "unload"):
@@ -380,11 +410,25 @@ def handle_live(handler, action, options):
         handler.headers_for("application/json")
         handler.wfile.write(b"{}")
         return
-    if action != "start" and (not session or options.get("session") != [session.token]):
+    if action not in ("start", "prepare") and (
+            not session or options.get("session") != [session.token]):
         handler.send_error(404)
         return
     try:
-        if action == "start":
+        if action == "prepare" and not session:
+            choice = live_choice(options)
+            idle = server.preload
+            if idle and idle.choice == choice:
+                idle.worker.join()
+            if not idle or idle.choice != choice or idle.phase != "ready":
+                if idle:
+                    idle.release(server)
+                server.preload = idle = LivePreload(server, choice)
+                idle.worker.join()
+            if idle.error:
+                raise RuntimeError("Не удалось подготовить модель. " + idle.error)
+            response = {"ready": True}
+        elif action == "start":
             session = LiveSession(server, options)
             session.prepare(server)
             if server.preload:
