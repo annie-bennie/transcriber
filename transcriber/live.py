@@ -6,6 +6,7 @@ import re
 import secrets
 import tempfile
 import threading
+import time
 import wave
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -261,6 +262,40 @@ class Voices:
         return "\n".join(lines)
 
 
+class RefinementProgress:
+    """Track one source at a time. Never send partial speech in status replies."""
+
+    def __init__(self, source, index, total, seconds):
+        self.seconds = seconds
+        self.stage_start = time.monotonic()
+        self.state = {"track": source, "index": index, "total": total,
+                      "stage": "Подготовка дорожки"}
+
+    def update(self, event):
+        stage = event.get("stage", self.state["stage"])
+        if stage != self.state["stage"] or event.get("reset"):
+            self.stage_start = time.monotonic()
+            self.state = dict(self.state, stage=stage, fraction=None)
+        if event.get("total"):
+            fraction = event["done"] / event["total"]
+        elif event.get("end") and self.seconds:
+            position = 0
+            for part in event["end"].split(":"):
+                position = position * 60 + float(part)
+            fraction = position / self.seconds
+        else:
+            return
+        self.state = dict(self.state, fraction=min(1, max(0, fraction)))
+
+    def snapshot(self):
+        elapsed = time.monotonic() - self.stage_start
+        state = dict(self.state, elapsed=int(elapsed))
+        fraction = state.get("fraction")
+        if fraction and .05 <= fraction < 1 and elapsed >= 5:
+            state["remaining"] = round(elapsed * (1 - fraction) / fraction)
+        return state
+
+
 class LiveSession:
     def __init__(self, server, options):
         self.language = options.get("language", ["ru"])[0]
@@ -286,6 +321,7 @@ class LiveSession:
                           if options.get("refine") == ["1"] else None)
         self.tracks = {}
         self.offsets = {}
+        self.progress = None
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.preparing = None
         self.speakers = None
@@ -320,10 +356,12 @@ class LiveSession:
         options = {"format": ["lecture"], "language": [self.language],
                    "device": ["auto" if self.auto else "cpu"]}
         rows = []
-        for source, stream in self.tracks.items():
+        for index, (source, stream) in enumerate(self.tracks.items(), 1):
+            self.progress = RefinementProgress(source, index, len(self.tracks),
+                                               stream.getnframes() / SAMPLE_RATE)
             stream.close()
             path = Path(self.recording.name) / f"{source}.wav"
-            _, checkpoint = process(path, self.folder, options, lambda event: None)
+            _, checkpoint = process(path, self.folder, options, self.progress.update)
             state = json.loads(checkpoint.read_text(encoding="utf-8"))
             numbers = {}
             for segment in state["segments"]:

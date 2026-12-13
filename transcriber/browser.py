@@ -140,6 +140,15 @@ class Handler(BaseHTTPRequestHandler):
             idle = self.server.preload
             self.headers_for("application/json")
             self.wfile.write(json.dumps({"phase": idle.phase if idle else "idle"}).encode())
+        elif self.path.startswith(self.server.route + "live/progress?"):
+            session = self.server.live
+            options = parse_qs(urlsplit(self.path).query)
+            if not session or options.get("session") != [session.token]:
+                self.send_error(404)
+                return
+            state = session.progress.snapshot() if session.progress else {}
+            self.headers_for("application/json")
+            self.wfile.write(json.dumps(state).encode())
         elif self.path in self.server.files:
             path = self.server.files[self.path]
             self.headers_for("application/octet-stream", path.name)

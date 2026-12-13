@@ -41,7 +41,7 @@ from transcriber.compat import from_pretrained
 from transcriber.config import LOUDNESS_NOTABLE_DB, PITCH_NOTABLE_SEMITONES, SILENCE_FLOOR_DB
 from transcriber.diarizen import interpreter
 from transcriber.emotion import DEVIATION_GUIDE, EMOTION_DIMENSION_GUIDE, EMOTION_DIMENSIONS
-from transcriber.live import LivePreload, LiveSession, Voices
+from transcriber.live import LivePreload, LiveSession, RefinementProgress, Voices
 from transcriber.logging import software_versions
 from transcriber.network import hub_reachable, prefer_local_models
 from transcriber.render import render_lecture, transcript_path
@@ -773,6 +773,18 @@ check("live whisper phrase", progress("[00:00.000 --> 00:03.500]  hello"),
 check("browser recording duration", progress("[  1.2s]   recording duration: 01:30"),
       {"recording duration": "01:30"})
 check("browser ignores other logs", progress("unrelated"), None)
+
+with patch("transcriber.live.time.monotonic", return_value=0) as tick:
+    report = RefinementProgress("shared", 2, 2, 120)
+    report.update({"stage": "speech"})
+    report.update({"end": "00:30.000", "text": "private"})
+    tick.return_value = 10
+    check("estimate uses the current source duration", report.snapshot()["remaining"], 30)
+    check("progress never exposes speech", "text" in report.snapshot(), False)
+    report.update({"stage": "speakers"})
+    check("stage change clears the estimate", "remaining" in report.snapshot(), False)
+    report.update({"done": 2, "total": 4})
+    check("speaker progress uses completed chunks", report.snapshot()["fraction"], .5)
 
 voices = Voices()
 first = np.array([1., 0., 0.])
