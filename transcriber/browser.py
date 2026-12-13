@@ -132,6 +132,9 @@ class Handler(BaseHTTPRequestHandler):
             self.headers_for("text/html; charset=utf-8")
             page = "browser.html" if self.path == self.server.route else "live.html"
             self.wfile.write(Path(__file__).with_name(page).read_bytes())
+            if page == "live.html" and self.server.prepare_live.acquire(blocking=False):
+                from .live import prepare_imports
+                threading.Thread(target=prepare_imports, daemon=True).start()
         elif self.path == self.server.route + "capture.js":
             self.headers_for("text/javascript")
             self.wfile.write(Path(__file__).with_name("capture.js").read_bytes())
@@ -248,6 +251,7 @@ def serve(output_dir=None):
         server.busy = threading.Lock()
         server.files = {}
         server.live = None
+        server.prepare_live = threading.Lock()
         server.route = "/" + secrets.token_urlsafe(24) + "/"
         server.origin = f"http://127.0.0.1:{server.server_port}"
         address = server.origin + server.route
