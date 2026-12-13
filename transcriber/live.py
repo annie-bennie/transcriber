@@ -33,11 +33,69 @@ class LiveCPUWhisper:
                                       cpu_threads=threads)
         segments, _ = self.model.transcribe(audio, language=language, beam_size=1,
                                             temperature=0, condition_on_previous_text=False)
-        text = " ".join(seg.text.strip() for seg in segments).strip()
+        parts = [{"start": seg.start, "end": seg.end, "text": seg.text.strip(), "words": []}
+                 for seg in segments]
+        text = " ".join(seg["text"] for seg in parts).strip()
         reason = excessive_word_rate({"text": text, "segments": []}, len(audio) / SAMPLE_RATE)
         if reason:
             raise RuntimeError(f"Unreliable Whisper result on CPU: {reason}")
-        return Transcription([], text, self.device)
+        return Transcription(parts, text, self.device)
+
+
+def caption(source, millis, text, speaker=None):
+    seconds = millis // 1000
+    label = "Микрофон" if source == "mic" else "Звук встречи"
+    if speaker:
+        label += f" · Спикер {speaker}"
+    return (f"[{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}] "
+            f"{label}: {text}")
+
+
+class Voices:
+    """Cluster completed speech segments separately for each input."""
+
+    def __init__(self):
+        self.centres = {"mic": [], "shared": []}
+        self.embedder = None
+
+    def identify(self, source, samples):
+        import numpy as np
+        import torch
+        if len(samples) < SAMPLE_RATE or np.max(np.abs(samples)) < .001:
+            return None
+        if self.embedder is None:
+            from .pipeline import Transcriber
+            self.embedder = Transcriber(device="cpu")._load_embedder()
+            if self.embedder is None:
+                raise RuntimeError("Speaker model unavailable")
+        with torch.inference_mode():
+            vector = self.embedder(torch.from_numpy(samples).reshape(1, 1, -1))[0]
+        length = np.linalg.norm(vector)
+        if not np.isfinite(length) or not length:
+            return None
+        vector = vector / length
+        centres = self.centres[source]
+        scores = [float(vector @ centre) for centre in centres]
+        if not scores or max(scores) < .40:
+            if len(samples) < SAMPLE_RATE * 1.5:
+                return None
+            centres.append(vector)
+            return len(centres)
+        index = int(np.argmax(scores))
+        if scores[index] >= .55:
+            updated = centres[index] * .8 + vector * .2
+            centres[index] = updated / np.linalg.norm(updated)
+        return index + 1
+
+    def label(self, source, millis, audio, segments):
+        lines = []
+        for segment in segments:
+            start = max(0, segment["start"])
+            samples = audio[int(start * SAMPLE_RATE):int(segment["end"] * SAMPLE_RATE)]
+            speaker = self.identify(source, samples)
+            lines.append(caption(source, millis + round(start * 1000),
+                                 segment["text"].strip(), speaker))
+        return "\n".join(lines)
 
 
 class LiveSession:
@@ -61,6 +119,8 @@ class LiveSession:
         self.path.touch()
         self.timer = None
         self.sequence = 0
+        self.voices = Voices() if options.get("voices") == ["1"] else None
+        self.warning = ""
 
     def renew(self, server):
         if self.timer:
@@ -102,11 +162,14 @@ class LiveSession:
                 result = self.backend.transcribe(audio, self.language, word_timestamps=False,
                                                  verbose=None, allow_cpu_retry=self.auto)
             if result.text:
-                seconds = millis // 1000
-                label = "Микрофон" if source == "mic" else "Звук встречи"
-                line = f"[{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}] "
-                line += f"{label}: {result.text}"
+                line = caption(source, millis, result.text)
                 if not preview:
+                    if self.voices and result.segments:
+                        try:
+                            line = self.voices.label(source, millis, audio, result.segments)
+                        except Exception:
+                            self.voices = None
+                            self.warning = "Разметка голосов недоступна. Показываем источники."
                     with self.path.open("a", encoding="utf-8") as output:
                         print(line, file=output)
         if not preview:
@@ -140,6 +203,8 @@ def handle_live(handler, action, options):
             if len(raw) != size:
                 raise ValueError("Передача звука прервалась.")
             response = {"line": session.recognise(raw, options, preview=action == "preview")}
+            if session.warning:
+                response["warning"] = session.warning
         elif action == "stop":
             session.close(server)
             response = {"stopped": True}

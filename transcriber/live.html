@@ -11,7 +11,7 @@ select,input,button{width:100%;font:inherit;border:1px solid #9cafb3;border-radi
 button{width:auto;background:#08695f;color:white;cursor:pointer;border:none;padding:10px 20px}
 button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px}
 #lines{white-space:pre-wrap;overflow:auto;max-height:46vh}#status,#folder{overflow-wrap:anywhere}
-#partials{width:auto}#drafts{color:#48635e;font-style:italic;white-space:pre-wrap}
+input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-space:pre-wrap}
 #drafts span{color:#182d36;font-style:normal}
 #drafts:not(:empty)>div:not(:empty){border-left:3px solid #80b6ac;padding-left:9px;margin-top:8px}
 </style>
@@ -36,10 +36,13 @@ button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px
 <label>Модель<select id="profile"><option value="auto">Основная · turbo</option>
 <option value="fast">Быстрее · base</option></select></label></div>
 <label><input id="partials" type="checkbox" checked> Показывать слова по ходу речи</label>
+<label><input id="voices" type="checkbox"> Различать голоса внутри каждого источника</label>
+<small>Номера спикеров появляются после обработки фразы. Короткие реплики могут остаться без номера.</small>
 <small>Курсивом показаны слова, которые ещё уточняются. После паузы или через 12 секунд фраза сохраняется в TXT.</small>
 <button>Начать</button></fieldset></form>
 <section><strong role="status" id="status">Готово к записи</strong><small id="folder"></small>
 <div id="levels"></div>
+<small id="warning"></small>
 <nav><button type="button" id="stop" disabled>Остановить</button><a id="download" hidden>Скачать TXT</a></nav>
 <article id="lines" tabindex="0"></article>
 <aside id="drafts" aria-label="Предварительные слова"><div id="draft-mic"></div><div id="draft-shared"></div></aside></section>
@@ -138,6 +141,7 @@ function enqueue(s, track, data) {
     if (s.error) return;
     try {
       const result = await request('chunk',{session:s.session, track, ms:data.ms, seq},data.pcm);
+      if (result.warning) el('warning').textContent = result.warning;
       el('draft-'+track).textContent = '';
       delete s.drafts[track];
       if (result.line) {
@@ -209,7 +213,9 @@ el('form').onsubmit = async ev => {
     s.ctx=new AudioContext({sampleRate:16000});
     await s.ctx.resume();
     await s.ctx.audioWorklet.addModule('capture.js');
-    const data=await request('start',{device:el('device').value,language:el('language').value,profile:el('profile').value});
+    el('warning').textContent='';
+    const data=await request('start',{device:el('device').value,language:el('language').value,
+      profile:el('profile').value,voices:Number(el('voices').checked)});
     s.session=data.session;
     s.cpu=data.device === 'cpu';
     s.info=data.device.toUpperCase()+' · '+data.model+' · '+data.engine;
