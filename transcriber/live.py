@@ -7,6 +7,7 @@ import secrets
 import tempfile
 import threading
 import wave
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from importlib import import_module
 from importlib.util import find_spec
@@ -265,6 +266,9 @@ class LiveSession:
         self.path.touch()
         self.timer = None
         self.sequence = 0
+        self.buffer = tempfile.TemporaryDirectory(prefix="live-buffer-")
+        self.pending = deque()
+        self.decoder = ThreadPoolExecutor(max_workers=1)
         self.voices = Voices() if options.get("voices") == ["1"] else None
         self.warning = ""
         self.recording = (tempfile.TemporaryDirectory()
@@ -338,6 +342,7 @@ class LiveSession:
 
     def release_models(self):
         self.timer.cancel()
+        self.decoder.shutdown(cancel_futures=True)
         self.pool.shutdown(cancel_futures=True)
         self.preparing = self.speakers = None
         self.voices = None
@@ -348,52 +353,81 @@ class LiveSession:
 
     def close(self, server):
         self.release_models()
+        self.buffer.cleanup()
         server.live = None
         for stream in self.tracks.values():
             stream.close()
         if self.recording:
             self.recording.cleanup()
 
-    def recognise(self, raw, options, *, preview=False):
+    def decode(self, raw):
         import numpy as np
+        audio = np.frombuffer(raw, dtype="<i2").astype("float32") / 32768
+        if np.max(np.abs(audio)) <= .0005:
+            return None
+        if self.preparing:
+            self.preparing.result()
+        if self.optimized_cpu:
+            return self.backend.transcribe(audio, self.language)
+        if self.backend.device == "cpu":
+            import torch
+            torch.set_num_threads(min(4, torch.get_num_threads()))
+        return self.backend.transcribe(audio, self.language, word_timestamps=False,
+                                       verbose=None, allow_cpu_retry=self.auto)
+
+    def decode_file(self, path):
+        return self.decode(path.read_bytes())
+
+    def accept(self, raw, options, *, preview=False):
         source = options.get("track", [""])[0]
         millis = int(options.get("ms", ["-1"])[0])
         if (source not in ("mic", "shared") or millis < 0 or
                 (not preview and int(options.get("seq", ["-1"])[0]) != self.sequence)):
             raise ValueError("Нарушена последовательность фрагментов.")
-        if self.recording and not preview:
+        if preview:
+            if self.pending:
+                return {"line": ""}
+            result = self.decode(raw)
+            line = caption(source, millis, result.text) if result and result.text else ""
+            return {"line": line}
+
+        # Queue paths only. A slow decoder must not hold incoming PCM in browser RAM.
+        path = Path(self.buffer.name) / f"{self.sequence}.pcm"
+        path.write_bytes(raw)
+        if self.recording:
             self.record(source, millis, raw)
-        audio = np.frombuffer(raw, dtype="<i2").astype("float32") / 32768
-        line = ""
-        if np.max(np.abs(audio)) > .0005:
-            if self.preparing:
-                future, self.preparing = self.preparing, None
-                future.result()
-            if self.optimized_cpu:
-                result = self.backend.transcribe(audio, self.language)
-            else:
-                if self.backend.device == "cpu":
-                    import torch
-                    torch.set_num_threads(min(4, torch.get_num_threads()))
-                result = self.backend.transcribe(audio, self.language, word_timestamps=False,
-                                                 verbose=None, allow_cpu_retry=self.auto)
-            if result.text:
+        future = self.decoder.submit(self.decode_file, path)
+        self.pending.append((source, millis, path, future))
+        self.sequence += 1
+        return {"queued": self.sequence}
+
+    def collect(self, *, wait=False):
+        """Only the request thread updates speakers and text, in capture order."""
+        import numpy as np
+        rows = []
+        while self.pending:
+            source, millis, path, future = self.pending[0]
+            if not wait and not future.done():
+                break
+            result = future.result()
+            line = ""
+            if result and result.text:
                 line = caption(source, millis, result.text)
-                if not preview:
-                    if self.voices and result.segments:
-                        try:
-                            if self.speakers:
-                                future, self.speakers = self.speakers, None
-                                future.result()
-                            line = self.voices.label(source, millis, audio, result.segments)
-                        except Exception:
-                            self.voices = None
-                            self.warning = "Разметка голосов недоступна. Показываем источники."
-                    with self.path.open("a", encoding="utf-8") as output:
-                        print(line, file=output)
-        if not preview:
-            self.sequence += 1
-        return line
+                if self.voices and result.segments:
+                    try:
+                        if self.speakers:
+                            self.speakers.result()
+                        audio = np.fromfile(path, dtype="<i2").astype("float32") / 32768
+                        line = self.voices.label(source, millis, audio, result.segments)
+                    except Exception:
+                        self.voices = None
+                        self.warning = "Разметка голосов недоступна. Показываем источники."
+                with self.path.open("a", encoding="utf-8") as output:
+                    print(line, file=output)
+            rows.append({"track": source, "line": line})
+            self.pending.popleft()
+            path.unlink()
+        return rows
 
 
 def handle_live(handler, action, options):
@@ -446,12 +480,15 @@ def handle_live(handler, action, options):
             raw = handler.rfile.read(size)
             if len(raw) != size:
                 raise ValueError("Передача звука прервалась.")
-            response = {"line": session.recognise(raw, options, preview=action == "preview")}
+            response = session.accept(raw, options, preview=action == "preview")
+        elif action == "results":
+            response = {"rows": session.collect()}
             if session.warning:
                 response["warning"] = session.warning
         elif action == "stop":
             response = {"stopped": True}
             try:
+                session.collect(wait=True)
                 if session.recording and session.tracks and options.get("refine") == ["1"]:
                     session.release_models()
                     report = session.refine()
