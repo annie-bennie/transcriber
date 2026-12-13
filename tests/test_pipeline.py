@@ -9,6 +9,7 @@ project moved the tests kept checking a copy at the old address and passed quiet
 """
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, call
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -38,6 +39,7 @@ from transcriber.compat import from_pretrained
 from transcriber.config import LOUDNESS_NOTABLE_DB, PITCH_NOTABLE_SEMITONES, SILENCE_FLOOR_DB
 from transcriber.diarizen import interpreter
 from transcriber.emotion import DEVIATION_GUIDE, EMOTION_DIMENSION_GUIDE, EMOTION_DIMENSIONS
+from transcriber.live import LiveSession
 from transcriber.logging import software_versions
 from transcriber.network import hub_reachable, prefer_local_models
 from transcriber.render import render_lecture, transcript_path
@@ -769,6 +771,19 @@ check("live whisper phrase", progress("[00:00.000 --> 00:03.500]  hello"),
 check("browser recording duration", progress("[  1.2s]   recording duration: 01:30"),
       {"recording duration": "01:30"})
 check("browser ignores other logs", progress("unrelated"), None)
+
+with TemporaryDirectory() as output:
+    session = LiveSession(Mock(output=output), {"device": ["cpu"]})
+    session.backend = Mock(device="cuda")
+    session.backend.transcribe.return_value.text = "draft"
+    track = {"track": ["mic"], "ms": ["0"]}
+    samples = np.full(16000, 2000, dtype="<i2").tobytes()
+    session.recognise(samples, track, preview=True)
+    check("preview leaves the transcript empty", session.path.read_bytes(), b"")
+    session.backend.transcribe.return_value.text = "final"
+    line = session.recognise(samples, dict(track, seq=["0"]))
+    check("only the completed phrase is saved", session.path.read_text(encoding="utf-8"),
+          line + "\n")
 
 # The macOS 26 runner decoded a 3.54-second English clip as 109 or 127 words.
 audio = np.zeros(56640, dtype=np.float32)

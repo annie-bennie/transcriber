@@ -102,8 +102,10 @@ audio input, click the device list button and select it as the meeting source.
 the level meters let you check each
 source before anyone starts speaking.
 
-speech appears during capture, usually after a pause or at the 12-second
-chunk limit. microphone and meeting audio get separate labels and timestamps.
+the live page shows provisional words in italics while you speak. completed
+phrases replace them after a pause or at the 12-second limit. turn off
+previews to reduce the load on slower devices. microphone and meeting audio
+get separate labels and timestamps.
 the server saves each recognised phrase to TXT. stop capture to finish the
 last fragment and download the complete transcript. latency depends on the
 model and processing queue. turbo is the default on both GPU and CPU. on

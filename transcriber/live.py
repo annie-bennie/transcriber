@@ -83,12 +83,12 @@ class LiveSession:
             torch.cuda.empty_cache()
         server.live = None
 
-    def recognise(self, raw, options):
+    def recognise(self, raw, options, *, preview=False):
         import numpy as np
         source = options.get("track", [""])[0]
         millis = int(options.get("ms", ["-1"])[0])
         if (source not in ("mic", "shared") or millis < 0 or
-                int(options.get("seq", ["-1"])[0]) != self.sequence):
+                (not preview and int(options.get("seq", ["-1"])[0]) != self.sequence)):
             raise ValueError("Нарушена последовательность фрагментов.")
         audio = np.frombuffer(raw, dtype="<i2").astype("float32") / 32768
         line = ""
@@ -106,9 +106,11 @@ class LiveSession:
                 label = "Микрофон" if source == "mic" else "Звук встречи"
                 line = f"[{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}] "
                 line += f"{label}: {result.text}"
-                with self.path.open("a", encoding="utf-8") as output:
-                    print(line, file=output)
-        self.sequence += 1
+                if not preview:
+                    with self.path.open("a", encoding="utf-8") as output:
+                        print(line, file=output)
+        if not preview:
+            self.sequence += 1
         return line
 
 
@@ -130,14 +132,14 @@ def handle_live(handler, action, options):
             response = {"session": session.token, "txt": link, "folder": str(session.folder),
                         "model": session.backend.model_name, "device": session.backend.device,
                         "engine": "CTranslate2" if session.optimized_cpu else "PyTorch"}
-        elif action == "chunk":
+        elif action in ("chunk", "preview"):
             size = int(handler.headers.get("Content-Length", 0))
             if not 0 < size <= SAMPLE_RATE * 32 or size % 2:
                 raise ValueError("Некорректный размер фрагмента.")
             raw = handler.rfile.read(size)
             if len(raw) != size:
                 raise ValueError("Передача звука прервалась.")
-            response = {"line": session.recognise(raw, options)}
+            response = {"line": session.recognise(raw, options, preview=action == "preview")}
         elif action == "stop":
             session.close(server)
             response = {"stopped": True}
