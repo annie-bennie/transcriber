@@ -80,13 +80,25 @@ def verify(folder):
             assert not page.locator("#refine").is_checked()
             page.select_option("#device", "cpu")
             page.locator('#readiness[data-phase="deferred"]').wait_for()
-            # Keep CI offline. Only bypass the download, not the capture/session APIs.
-            page.route("**/live/prepare?*", lambda route: route.fulfill(json={"ready": True}))
+            # Hold the first model download without requiring network access in CI.
+            def prepare(route):
+                assert page.locator("#preparing").is_visible()
+                assert page.evaluate("!window.testAudio")
+                route.fulfill(json={"ready": True})
+
+            page.route("**/live/prepare?*", prepare)
             with page.expect_response(lambda r: "/live/chunk?" in r.url) as first_chunk:
                 page.get_by_role("button", name="Начать").click()
             response = first_chunk.value.json()
             assert response == {"queued": 1}, response
             assert page.locator("#readiness").is_hidden()
+            # Simulate both tracks outrunning inference, using real local uploads.
+            page.evaluate("""() => {
+                for (let i=0; i<40; i++)
+                    enqueue(run, i%2 ? 'mic' : 'shared', {ms:i*500, pcm:new Int16Array(8000)});
+                if (run.stopping || run.pending < 40) throw Error('capture stopped early');
+            }""")
+            page.wait_for_function("run && !run.pending && !run.stopping")
             page.locator("#stop").click()
             page.get_by_text("Запись завершена", exact=True).wait_for()
             with page.expect_download() as downloaded:
