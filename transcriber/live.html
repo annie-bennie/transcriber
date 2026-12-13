@@ -19,6 +19,7 @@ button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px
 #readiness[data-phase=ready]{color:#08695f;font-weight:600}
 #readiness[data-phase=ready]::before{background:#09866d}
 #readiness[data-phase=deferred]::before{background:#819498}
+progress{display:block;width:100%;margin:8px 0;accent-color:#08695f}
 #transcript:has(#lines:empty):has(#draft-mic:empty):has(#draft-shared:empty)::before{
   content:"Здесь появится текст разговора";color:#647879}
 summary{cursor:pointer;font-weight:600;color:#08695f;padding:12px 0}
@@ -47,6 +48,8 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <strong role="status" id="status">Можно начинать запись</strong>
 <small id="readiness" role="status" hidden></small>
 <progress id="preparing" hidden aria-label="Подготовка модели"></progress>
+<progress id="finishBar" hidden aria-label="Ход обработки"></progress>
+<small id="estimate" hidden></small>
 <div id="levels"></div>
 <small>Пока идёт распознавание, фрагменты звука временно хранятся на диске.</small>
 <small id="warning"></small>
@@ -304,6 +307,64 @@ function enqueue(s, track, data) {
     } catch (e) { s.error=e.message; void stop(s); }
   });
 }
+function clock(seconds) {
+  return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+}
+async function finish(s,refine) {
+  const bar=el('finishBar'), info=el('estimate');
+  const total=s.pending;
+  const started=performance.now();
+  let timer;
+  try {
+    if (total) {
+      bar.hidden=info.hidden=false;
+      bar.max=total;
+      bar.value=0;
+    }
+    try {
+      while (s.pending && !s.error) {
+        await collect(s);
+        const done=total-s.pending;
+        const elapsed=(performance.now()-started)/1000;
+        bar.value=done;
+        info.textContent='Обработано фрагментов '+done+' из '+total;
+        if (done && elapsed>=3)
+          info.textContent+=' · осталось примерно '+clock(Math.round(elapsed*s.pending/done));
+        if (s.pending) await new Promise(resolve => setTimeout(resolve,200));
+      }
+    } catch(e) { s.error=e.message; }
+    if (refine && !s.error) {
+      message('Запись остановлена. Уточняем текст и спикеров…');
+      bar.hidden=info.hidden=false;
+      bar.max=1;
+      bar.removeAttribute('value');
+      info.textContent='Подготовка дорожек…';
+      const update = async () => {
+        try {
+          const res=await fetch('live/progress?'+new URLSearchParams({session:s.session}));
+          if (!res.ok) return;
+          const data=await res.json();
+          if (!timer || !data.stage) return;
+          const source=data.track==='mic'?'Микрофон':'Звук встречи';
+          message(source+' ('+data.index+' из '+data.total+') · '+data.stage);
+          let text='На этапе '+clock(data.elapsed);
+          if (data.fraction!=null) {
+            bar.value=data.fraction;
+            text=Math.floor(100*data.fraction)+'% · '+text;
+          } else bar.removeAttribute('value');
+          if (data.remaining!=null) text+=' · до конца этапа примерно '+clock(data.remaining);
+          info.textContent=text;
+        } catch { /* The stop request reports errors. */ }
+      };
+      timer=setInterval(update,1000);
+    }
+    return await request('stop',{session:s.session,refine:Number(refine && !s.error)});
+  } finally {
+    clearInterval(timer);
+    timer=null;
+    bar.hidden=info.hidden=true;
+  }
+}
 async function stop(s) {
   if (!s || s.stopping) return;
   s.stopping=true;
@@ -316,15 +377,7 @@ async function stop(s) {
     if(s.ctx) await s.ctx.close();
     await s.queue;
     if(s.session) {
-      try {
-        while (s.pending && !s.error) {
-          await collect(s);
-          if (s.pending) await new Promise(resolve => setTimeout(resolve,200));
-        }
-      } catch(e) { s.error=e.message; }
-      const refine = el('refine').checked && !s.error;
-      if (refine) message('Запись остановлена. Уточняем текст и спикеров по всей записи…');
-      const result = await request('stop',{session:s.session,refine:Number(refine)});
+      const result = await finish(s,el('refine').checked);
       if (result.txt) {
         el('lines').textContent = result.text;
         el('download').href = result.txt;
