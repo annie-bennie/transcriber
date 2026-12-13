@@ -113,6 +113,16 @@ x86-64, CPU capture uses CTranslate2 with INT8 when the processor supports it.
 the first CPU run downloads a separate converted copy of the model. select
 base for lower latency on a slower machine.
 
+enable speaker recognition to label voices within each source. short turns
+can stay unlabelled and a single speech segment can contain several voices.
+for a second pass after stopping, enable refinement before you start. this
+temporarily stores audio on disk, processes each source in full and removes
+the temporary audio when processing finishes. the live TXT stays alongside
+the refined version. speaker numbers can change during refinement.
+
+after stopping, open the speaker names section to rename labels across the
+displayed text. download the edited TXT to keep your changes.
+
 ## install from the wheel
 
 with python 3.10–3.12 installed, create an environment in a folder of your choice.

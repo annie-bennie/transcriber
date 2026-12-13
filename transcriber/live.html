@@ -46,6 +46,9 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <div id="levels"></div>
 <small id="warning"></small>
 <nav><button type="button" id="stop" disabled>Остановить</button><a id="download" hidden>Скачать TXT</a></nav>
+<details id="names" hidden><summary>Имена спикеров</summary>
+<small>Изменения видны в тексте и в скачиваемой копии TXT. Исходный файл остаётся в папке записи.</small>
+<div id="speakers"></div></details>
 <article id="lines" tabindex="0"></article>
 <aside id="drafts" aria-label="Предварительные слова"><div id="draft-mic"></div><div id="draft-shared"></div></aside></section>
 </main>
@@ -85,6 +88,31 @@ async function request(action, params, body) {
   const data = await res.json();
   if (data.error) throw Error(data.error);
   return data;
+}
+function editNames() {
+  const original = el('lines').textContent;
+  const pattern = /^(\[\d+:\d\d:\d\d\] )((?:Микрофон|Звук встречи)(?: · Спикер \d+)?): /gm;
+  const inputs = new Map();
+  function render() {
+    const text = original.replace(pattern, (_,time,key) =>
+      time + (inputs.get(key).value.trim() || key) + ': ');
+    el('lines').textContent = text;
+    const download = el('download');
+    if (download.href.startsWith('blob:')) URL.revokeObjectURL(download.href);
+    download.href = URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+    download.download = 'transcript.txt';
+  }
+  for (const [, ,key] of original.matchAll(pattern)) {
+    if (inputs.has(key)) continue;
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.placeholder = 'Имя';
+    input.oninput = render;
+    inputs.set(key,input);
+    label.append(key,input);
+    el('speakers').append(label);
+  }
+  el('names').hidden = !inputs.size;
 }
 function status(s) {
   const caption = s.stopping ? 'Завершение' : 'Идёт запись';
@@ -183,6 +211,7 @@ async function stop(s) {
   finally {
     s.streams.forEach(({stream}) => stream.getTracks().forEach(t=>t.stop()));
     message(s.error ? 'Ошибка · '+s.error : s.warning || 'Запись завершена');
+    editNames();
     el('settings').disabled=false;
     run=null;
   }
@@ -197,6 +226,10 @@ el('form').onsubmit = async ev => {
   s.nextPreview = 0;
   el('draft-mic').textContent = el('draft-shared').textContent = '';
   el('settings').disabled=true;
+  el('names').hidden=true;
+  el('speakers').replaceChildren();
+  if (el('download').href.startsWith('blob:')) URL.revokeObjectURL(el('download').href);
+  el('download').removeAttribute('download');
   el('download').hidden=true;
   el('lines').textContent=el('folder').textContent=el('levels').textContent='';
   message('Выбор источников звука');
