@@ -12,6 +12,8 @@ button{width:auto;background:#08695f;color:white;cursor:pointer;border:none;padd
 button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px}
 #lines{white-space:pre-wrap;overflow:auto;max-height:46vh}#status,#folder{overflow-wrap:anywhere}
 #partials{width:auto}#drafts{color:#48635e;font-style:italic;white-space:pre-wrap}
+#drafts span{color:#182d36;font-style:normal}
+#drafts:not(:empty)>div:not(:empty){border-left:3px solid #80b6ac;padding-left:9px;margin-top:8px}
 </style>
 <header><b>Transcriber</b><a href="./" id="back">Файл или YouTube</a></header>
 <section id="launchHelp" hidden><h1>Откройте Transcriber через ярлык</h1>
@@ -34,7 +36,7 @@ button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px
 <label>Модель<select id="profile"><option value="auto">Основная · turbo</option>
 <option value="fast">Быстрее · base</option></select></label></div>
 <label><input id="partials" type="checkbox" checked> Показывать слова по ходу речи</label>
-<small>Предварительные слова могут меняться. Завершённые фразы сохраняются в TXT.</small>
+<small>Курсивом показаны слова, которые ещё уточняются. После паузы или через 12 секунд фраза сохраняется в TXT.</small>
 <button>Начать</button></fieldset></form>
 <section><strong role="status" id="status">Готово к записи</strong><small id="folder"></small>
 <div id="levels"></div>
@@ -83,6 +85,23 @@ function status(s) {
   const caption = s.stopping ? 'Завершение' : 'Идёт запись';
   message(caption + ' · ' + s.info + ' · фрагментов в очереди: ' + s.pending);
 }
+function showDraft(s, track, line) {
+  const box = el('draft-'+track);
+  const words = line.trim().split(/\s+/);
+  const draft = s.drafts[track] ||= {previous:[], fixed:[]};
+  const key = word => word.toLowerCase().replace(/[.,!?…]+$/u, '');
+  // Wait for the next hypothesis if this one drops an already agreed prefix.
+  if (draft.fixed.some((word,i) => !words[i] || key(words[i]) !== key(word))) return;
+  for (let i=draft.fixed.length; i<words.length-1 && i<draft.previous.length; i++) {
+    if (key(words[i]) !== key(draft.previous[i])) break;
+    draft.fixed.push(words[i]);
+  }
+  draft.previous = words;
+  if (!box.firstChild) box.append(document.createElement('span'),document.createTextNode(''));
+  const prefix = draft.fixed.join(' ');
+  if (box.firstChild.textContent !== prefix) box.firstChild.textContent = prefix;
+  box.lastChild.data = (prefix ? ' ' : '') + words.slice(draft.fixed.length).join(' ');
+}
 function previewNext(s) {
   if (s.previewing || s.pending || s.stopping || s.error || !s.latest.size ||
       performance.now() < s.nextPreview) return;
@@ -94,7 +113,7 @@ function previewNext(s) {
     try {
       if (s.stopping || s.pending) return;
       const {line} = await request('preview',{session:s.session, track, ms:data.ms},data.pcm);
-      if (line && !s.stopping) el('draft-'+track).textContent = line;
+      if (line && !s.stopping) showDraft(s,track,line);
     } catch (error) {
       // The completed fragment is still queued and will report any persistent error.
       console.debug('Live preview:', error.message);
@@ -120,6 +139,7 @@ function enqueue(s, track, data) {
     try {
       const result = await request('chunk',{session:s.session, track, ms:data.ms, seq},data.pcm);
       el('draft-'+track).textContent = '';
+      delete s.drafts[track];
       if (result.line) {
         const lines=el('lines');
         const follow=lines.scrollHeight-lines.clientHeight-lines.scrollTop<30;
@@ -159,6 +179,7 @@ el('form').onsubmit = async ev => {
   if(run) return;
   const s=run={streams:[], nodes:[], queue:Promise.resolve(), pending:0, seq:0,info:''};
   s.latest = new Map();
+  s.drafts = {};
   s.nextPreview = 0;
   el('draft-mic').textContent = el('draft-shared').textContent = '';
   el('settings').disabled=true;
