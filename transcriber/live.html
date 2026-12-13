@@ -11,6 +11,7 @@ select,input,button{width:100%;font:inherit;border:1px solid #9cafb3;border-radi
 button{width:auto;background:#08695f;color:white;cursor:pointer;border:none;padding:10px 20px}
 button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px}
 #lines{white-space:pre-wrap;overflow:auto;max-height:46vh}#status,#folder{overflow-wrap:anywhere}
+#partials{width:auto}#drafts{color:#48635e;font-style:italic;white-space:pre-wrap}
 </style>
 <header><b>Transcriber</b><a href="./" id="back">Файл или YouTube</a></header>
 <section id="launchHelp" hidden><h1>Откройте Transcriber через ярлык</h1>
@@ -32,12 +33,14 @@ button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px
 <label>Устройство<select id="device"><option value="auto">Авто · GPU → CPU</option><option value="cpu">CPU</option></select></label>
 <label>Модель<select id="profile"><option value="auto">Основная · turbo</option>
 <option value="fast">Быстрее · base</option></select></label></div>
-<small>Текст появляется фрагментами до 12 секунд и сохраняется на компьютере. При первом запуске потребуется загрузить модель.</small>
+<label><input id="partials" type="checkbox" checked> Показывать слова по ходу речи</label>
+<small>Предварительные слова могут меняться. Завершённые фразы сохраняются в TXT.</small>
 <button>Начать</button></fieldset></form>
 <section><strong role="status" id="status">Готово к записи</strong><small id="folder"></small>
 <div id="levels"></div>
 <nav><button type="button" id="stop" disabled>Остановить</button><a id="download" hidden>Скачать TXT</a></nav>
-<article id="lines" tabindex="0"></article></section>
+<article id="lines" tabindex="0"></article>
+<aside id="drafts" aria-label="Предварительные слова"><div id="draft-mic"></div><div id="draft-shared"></div></aside></section>
 </main>
 <script>
 const el = id => document.getElementById(id);
@@ -80,8 +83,35 @@ function status(s) {
   const caption = s.stopping ? 'Завершение' : 'Идёт запись';
   message(caption + ' · ' + s.info + ' · фрагментов в очереди: ' + s.pending);
 }
+function previewNext(s) {
+  if (s.previewing || s.pending || s.stopping || s.error || !s.latest.size ||
+      performance.now() < s.nextPreview) return;
+  const [track,data] = s.latest.entries().next().value;
+  s.latest.delete(track);
+  s.previewing = true;
+  s.queue = s.queue.then(async () => {
+    const started = performance.now();
+    try {
+      if (s.stopping || s.pending) return;
+      const {line} = await request('preview',{session:s.session, track, ms:data.ms},data.pcm);
+      if (line && !s.stopping) el('draft-'+track).textContent = line;
+    } catch (error) {
+      // The completed fragment is still queued and will report any persistent error.
+      console.debug('Live preview:', error.message);
+    } finally {
+      s.previewing = false;
+      s.nextPreview = performance.now() + (s.cpu ? Math.min(3000, performance.now()-started) : 0);
+    }
+  });
+}
 function enqueue(s, track, data) {
   if (s.error || !s.session) return;
+  if (data.preview) {
+    s.latest.set(track,data);
+    previewNext(s);
+    return;
+  }
+  s.latest.delete(track);
   const seq = s.seq++;
   s.pending++;
   status(s);
@@ -89,6 +119,7 @@ function enqueue(s, track, data) {
     if (s.error) return;
     try {
       const result = await request('chunk',{session:s.session, track, ms:data.ms, seq},data.pcm);
+      el('draft-'+track).textContent = '';
       if (result.line) {
         const lines=el('lines');
         const follow=lines.scrollHeight-lines.clientHeight-lines.scrollTop<30;
@@ -127,6 +158,9 @@ el('form').onsubmit = async ev => {
   ev.preventDefault();
   if(run) return;
   const s=run={streams:[], nodes:[], queue:Promise.resolve(), pending:0, seq:0,info:''};
+  s.latest = new Map();
+  s.nextPreview = 0;
+  el('draft-mic').textContent = el('draft-shared').textContent = '';
   el('settings').disabled=true;
   el('download').hidden=true;
   el('lines').textContent=el('folder').textContent=el('levels').textContent='';
@@ -156,12 +190,14 @@ el('form').onsubmit = async ev => {
     await s.ctx.audioWorklet.addModule('capture.js');
     const data=await request('start',{device:el('device').value,language:el('language').value,profile:el('profile').value});
     s.session=data.session;
+    s.cpu=data.device === 'cpu';
     s.info=data.device.toUpperCase()+' · '+data.model+' · '+data.engine;
     el('folder').textContent=data.folder;
     el('download').href=data.txt; el('download').hidden=false;
     for(const {track,stream} of s.streams){
       const input=s.ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
       const node=new AudioWorkletNode(s.ctx,'speech-capture',{channelCount:1,channelCountMode:'explicit'});
+      if (el('partials').checked) node.port.postMessage({interval:s.cpu ? 1.5 : 1});
       const label=document.createElement('label');
       label.append(track==='mic'?'Микрофон ':'Звук встречи ');
       const meter=document.createElement('meter');
