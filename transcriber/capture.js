@@ -1,8 +1,9 @@
 // A separate mono track for each source. End on pauses when possible and flush the tail.
 class SpeechCapture extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
-    this.buffer = new Int16Array(sampleRate * 12);
+    this.quick = options?.processorOptions?.quick;
+    this.buffer = new Int16Array(sampleRate * (this.quick ? 8 : 12));
     this.used = 0;
     this.quiet = 0;
     this.start = 0;
@@ -35,8 +36,11 @@ class SpeechCapture extends AudioWorkletProcessor {
       this.buffer[this.used++] = Math.round(v * 32767);
       this.quiet = Math.abs(v) < .008 ? this.quiet + 1 : 0;
       if (this.previewFrames && Math.abs(v) >= .008) this.speechFrames++;
-      if (this.used === this.buffer.length ||
-          (this.used >= sampleRate * 4 && this.quiet >= sampleRate * .35)) this.flush();
+      const pause = this.quick
+        ? (this.used >= sampleRate * 3 && this.quiet >= sampleRate * .24) ||
+          (this.used >= sampleRate * 5.5 && this.quiet >= sampleRate * .12)
+        : this.used >= sampleRate * 4 && this.quiet >= sampleRate * .35;
+      if (this.used === this.buffer.length || pause) this.flush();
       else if (this.previewFrames && this.used % this.previewFrames === 0) {
         if (this.speechFrames >= sampleRate * .05) {
           const pcm = this.buffer.slice(0, this.used);

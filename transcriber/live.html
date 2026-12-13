@@ -72,7 +72,7 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <small>По умолчанию микрофон и звук встречи подписаны отдельно. Включите эту опцию, если через один источник говорят несколько человек.</small>
 <label><input id="refine" type="checkbox"> Уточнить текст и спикеров после остановки</label>
 <small>Для этого программа временно запишет звук на диск и обработает каждую дорожку целиком. Номера спикеров могут измениться. Исходный TXT сохранится.</small>
-<small>Курсивом показаны слова, которые ещё уточняются. После паузы или через 12 секунд фраза сохраняется в TXT.</small>
+<small>Слова курсивом ещё уточняются. После паузы программа завершает фразу и сохраняет её в TXT. Если пауз нет, запись делится на фрагменты по 8 секунд на CUDA и по 12 секунд на других устройствах.</small>
 </fieldset></details></form>
 </main>
 <script>
@@ -310,7 +310,8 @@ el('form').onsubmit = async ev => {
     el('download').href=data.txt; el('download').hidden=false;
     for(const {track,stream} of s.streams){
       const input=s.ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
-      const node=new AudioWorkletNode(s.ctx,'speech-capture',{channelCount:1,channelCountMode:'explicit'});
+      const node=new AudioWorkletNode(s.ctx,'speech-capture',{channelCount:1,channelCountMode:'explicit',
+        processorOptions:{quick:data.device === 'cuda'}});
       if (el('partials').checked) node.port.postMessage({interval:s.cpu ? 1.5 : 1});
       const label=document.createElement('label');
       label.append(track==='mic'?'Микрофон ':'Звук встречи ');
