@@ -13,6 +13,12 @@ button:disabled{opacity:.55}small{color:#50656c;display:block;margin-bottom:10px
 #transcript{height:clamp(210px,44vh,540px);overflow:auto;padding:16px 0;line-height:1.75;
   border-block:1px solid #d5dfdf;overflow-wrap:anywhere;scrollbar-gutter:stable}
 #lines{white-space:pre-wrap}#status,#folder{overflow-wrap:anywhere}
+#readiness{margin:4px 0 10px}
+#readiness::before{content:"";display:inline-block;width:9px;height:9px;margin-right:7px;
+  border-radius:50%;background:#c67a13}
+#readiness[data-phase=ready]{color:#08695f;font-weight:600}
+#readiness[data-phase=ready]::before{background:#09866d}
+#readiness[data-phase=deferred]::before{background:#819498}
 #transcript:has(#lines:empty):has(#draft-mic:empty):has(#draft-shared:empty)::before{
   content:"Здесь появится текст разговора";color:#647879}
 summary{cursor:pointer;font-weight:600;color:#08695f;padding:12px 0}
@@ -38,7 +44,8 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <main>
 <h1>Распознавание вживую</h1>
 <section>
-<strong role="status" id="status">Готово к записи</strong>
+<strong role="status" id="status">Можно начинать запись</strong>
+<small id="readiness" role="status" hidden></small>
 <div id="levels"></div>
 <small id="warning"></small>
 <div id="transcript" tabindex="0" role="region" aria-label="Текст разговора">
@@ -84,16 +91,56 @@ if (location.protocol === 'file:') {
 }
 let run = null;
 let preparation = Promise.resolve();
+const phases = {
+  checking:'Проверяем возможность предзагрузки…',
+  verifying:'Проверяем файл модели turbo…',
+  loading:'Загружаем turbo на GPU…',
+  warming:'Прогреваем turbo…',
+  ready:'Модель turbo готова · CUDA',
+  deferred:'Модель загрузится при распознавании'
+};
+let pollTimer, generation = 0;
+function readiness(phase) {
+  const badge = el('readiness');
+  badge.hidden = !phase;
+  if (badge.dataset.phase === phase) return;
+  badge.dataset.phase = phase;
+  badge.textContent = phases[phase] || '';
+}
+function stopPolling() {
+  clearTimeout(pollTimer);
+  generation++;
+  readiness('');
+}
+async function pollModel(id) {
+  if (id !== generation) return;
+  try {
+    const res = await fetch('live/readiness', {cache:'no-store'});
+    const {phase} = await res.json();
+    if (id !== generation) return;
+    if (!phases[phase] || phase === 'deferred') return readiness('deferred');
+    readiness(phase);
+    pollTimer = setTimeout(() => pollModel(id), phase === 'ready' ? 2000 : 400);
+  } catch {
+    if (id === generation) readiness('');
+  }
+}
 if (location.protocol !== 'file:') {
   const prepare = () => {
+    if (run) return;
+    stopPolling();
+    const id = generation;
     const turbo = el('device').value === 'auto' && el('profile').value === 'auto';
-    if (!run) preparation = preparation.then(() =>
+    readiness(turbo ? 'checking' : 'deferred');
+    preparation = preparation.then(() =>
       request(turbo ? 'preload' : 'unload', {})).catch(() => {});
+    if (turbo) preparation.then(() => pollModel(id));
   };
   window.addEventListener('pageshow', prepare);
   el('device').addEventListener('change', prepare);
   el('profile').addEventListener('change', prepare);
   window.addEventListener('pagehide', () => {
+    stopPolling();
     if (!run) navigator.sendBeacon('live/unload');
   });
 }
@@ -270,12 +317,16 @@ async function stop(s) {
     el('levels').replaceChildren();
     el('settings').disabled=false;
     run=null;
+    if (!s.session && el('device').value === 'auto' && el('profile').value === 'auto')
+      pollModel(generation);
+    else readiness('deferred');
   }
 }
 el('stop').onclick = () => stop(run);
 el('form').onsubmit = async ev => {
   ev.preventDefault();
   if(run) return;
+  stopPolling();
   const s=run={streams:[], nodes:[], queue:Promise.resolve(), pending:0, seq:0,info:''};
   s.latest = new Map();
   s.drafts = {};

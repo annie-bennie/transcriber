@@ -74,14 +74,17 @@ def verify(folder):
             }""")
             assert page.locator("#preferences").get_attribute("open") is None
             assert page.locator("#transcript").is_visible()
+            page.locator("#readiness").wait_for()
             page.locator("#preferences summary").click()
             assert not page.locator("#voices").is_checked()
             assert not page.locator("#refine").is_checked()
             page.select_option("#device", "cpu")
+            page.locator('#readiness[data-phase="deferred"]').wait_for()
             with page.expect_response(lambda r: "/live/chunk?" in r.url) as first_chunk:
                 page.get_by_role("button", name="Начать").click()
             response = first_chunk.value.json()
             assert response == {"line": ""}, response
+            assert page.locator("#readiness").is_hidden()
             page.locator("#stop").click()
             page.get_by_text("Запись завершена", exact=True).wait_for()
             with page.expect_download() as downloaded:
