@@ -1,4 +1,5 @@
 """One loopback live session. Intensively used models stay loaded until the session ends."""
+import hashlib
 import json
 import os
 import re
@@ -16,12 +17,83 @@ from .compat import default_device, patch_torchaudio
 from .config import SAMPLE_RATE
 
 
-def prepare_imports():
-    """Import libraries while the user selects inputs. No models or devices yet."""
-    try:
-        import_module("whisper")
-    except Exception:
-        pass  # The selected engine will report any necessary import error on use.
+class LivePreload:
+    """One idle CUDA backend. Ownership changes only under server.busy."""
+
+    loading = threading.Lock()
+
+    def __init__(self, server):
+        self.backend = make_backend("whisper", "turbo", "cuda")
+        self.cancelled = threading.Event()
+        self.claimed = threading.Event()
+        self.worker = threading.Thread(target=self.load, daemon=True)
+
+        def expire():
+            with server.busy:
+                if server.preload is self:
+                    self.release(server)
+
+        self.timer = threading.Timer(120, expire)
+        self.timer.daemon = True
+        self.worker.start()
+        self.timer.start()
+
+    def load(self):
+        # A quick settings toggle can cancel a load already inside torch.
+        with self.loading:
+            self._load_cached()
+
+    def _load_cached(self):
+        try:
+            if default_device() != "cuda" or self.cancelled.is_set():
+                return
+            import torch
+            if torch.cuda.mem_get_info()[0] < 6 * 1024**3:
+                return  # Keep scarce VRAM available until recording actually starts.
+            from .check import whisper_model_cached
+            cached, path = whisper_model_cached(self.backend.model_name)
+            if not cached or self.cancelled.is_set():
+                return
+            import whisper
+            # Loading by name can trigger a download for a damaged cache. Verify
+            # the official digest and use the local path for this live-only model.
+            expected = whisper._MODELS[self.backend.model_name].split("/")[-2]
+            digest = hashlib.sha256()
+            with path.open("rb") as checkpoint:
+                while block := checkpoint.read(4 * 1024**2):
+                    if self.cancelled.is_set():
+                        return
+                    digest.update(block)
+            if digest.hexdigest() != expected or self.cancelled.is_set():
+                return
+            self.backend.model = whisper.load_model(str(path), device="cuda")
+            if not self.claimed.is_set() and not self.cancelled.is_set():
+                # Initialize the decoder on synthetic silence, never microphone audio.
+                import numpy as np
+                self.backend.model.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32),
+                                              language="ru", verbose=None, temperature=0,
+                                              sample_len=1)
+            torch.cuda.empty_cache()
+        except Exception:
+            # Keep valid weights if only the synthetic pass failed. Otherwise
+            # normal recognition retries loading on the first audio.
+            return
+
+    def release(self, server, *, wait=True):
+        server.preload = None
+        self.timer.cancel()
+        self.cancelled.set()
+        if not wait and self.worker.is_alive():
+            threading.Thread(target=self.clear, daemon=True).start()
+        else:
+            self.clear()
+
+    def clear(self):
+        self.worker.join()
+        if self.backend.model is not None:
+            self.backend.model = None
+            import torch
+            torch.cuda.empty_cache()
 
 
 def prepare_backend(backend):
@@ -167,8 +239,15 @@ class LiveSession:
         self.preparing = None
         self.speakers = None
 
-    def prepare(self):
-        if self.optimized_cpu:
+    def prepare(self, server=None):
+        idle = server.preload if server else None
+        if idle and self.backend.device == "cuda" and self.backend.model_name == "turbo":
+            server.preload = None
+            idle.timer.cancel()
+            idle.claimed.set()
+            self.backend = idle.backend
+            self.preparing = self.pool.submit(idle.worker.join)
+        elif self.optimized_cpu:
             self.preparing = self.pool.submit(import_module, "faster_whisper")
         else:
             self.preparing = self.pool.submit(prepare_backend, self.backend)
@@ -286,13 +365,23 @@ def handle_live(handler, action, options):
     if action == "start" and session:
         handler.send_error(409)
         return
+    if action in ("preload", "unload"):
+        if action == "preload" and not session and not server.preload:
+            server.preload = LivePreload(server)
+        elif action == "unload" and server.preload:
+            server.preload.release(server, wait=False)
+        handler.headers_for("application/json")
+        handler.wfile.write(b"{}")
+        return
     if action != "start" and (not session or options.get("session") != [session.token]):
         handler.send_error(404)
         return
     try:
         if action == "start":
             session = LiveSession(server, options)
-            session.prepare()
+            session.prepare(server)
+            if server.preload:
+                server.preload.release(server, wait=False)
             server.live = session
             link = server.route + secrets.token_urlsafe(20)
             server.files[link] = session.path

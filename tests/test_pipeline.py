@@ -7,7 +7,9 @@ no models, no gpu, no audio — only logic over structures. run with:
 the package is found relative to this file. an absolute path here once meant that after the
 project moved the tests kept checking a copy at the old address and passed quietly.
 """
+import hashlib
 import sys
+import threading
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, call, patch
@@ -39,7 +41,7 @@ from transcriber.compat import from_pretrained
 from transcriber.config import LOUDNESS_NOTABLE_DB, PITCH_NOTABLE_SEMITONES, SILENCE_FLOOR_DB
 from transcriber.diarizen import interpreter
 from transcriber.emotion import DEVIATION_GUIDE, EMOTION_DIMENSION_GUIDE, EMOTION_DIMENSIONS
-from transcriber.live import LiveSession, Voices
+from transcriber.live import LivePreload, LiveSession, Voices
 from transcriber.logging import software_versions
 from transcriber.network import hub_reachable, prefer_local_models
 from transcriber.render import render_lecture, transcript_path
@@ -784,6 +786,42 @@ check("distinct voice", voices.match("mic", second, 4), 2)
 check("independent source numbering", voices.match("shared", second, 4), 1)
 check("returning voice", voices.match("mic", first, 4), 1)
 check("long turn needs a stable match", voices.match("mic", np.array([0., 1., 0.]), 3), 3)
+
+with TemporaryDirectory() as output:
+    server = Mock(output=output, busy=threading.Lock())
+    checkpoint = Path(output) / "turbo.pt"
+    checkpoint.write_bytes(b"weights")
+    digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+    whisper = Mock(_MODELS={"turbo": f"/{digest}/turbo.pt"})
+    gpu = Mock()
+    gpu.cuda.mem_get_info.return_value = (8 * 1024**3, 16 * 1024**3)
+    with (
+        patch.dict(sys.modules, {"whisper": whisper, "torch": gpu}),
+        patch("transcriber.live.default_device", return_value="cuda"),
+        patch("transcriber.check.whisper_model_cached", return_value=(True, checkpoint)),
+    ):
+        server.preload = LivePreload(server)
+        session = LiveSession(server, {})
+        session.timer = Mock()
+        session.prepare(server)
+        session.preparing.result(timeout=5)
+        check("recording takes ownership of idle model", server.preload, None)
+        check("session uses preloaded weights", session.backend.model is
+              whisper.load_model.return_value, True)
+        session.release_models()
+        whisper.load_model.assert_called_once_with(str(checkpoint), device="cuda")
+
+        server.preload = idle = LivePreload(server)
+        idle.worker.join()
+        idle.timer.function()
+        check("idle timeout drops weights", idle.backend.model, None)
+        check("idle timeout clears server slot", server.preload, None)
+        whisper.load_model.reset_mock()
+        checkpoint.write_bytes(b"partial")
+        server.preload = idle = LivePreload(server)
+        idle.worker.join()
+        idle.release(server)
+        whisper.load_model.assert_not_called()
 
 with TemporaryDirectory() as output:
     session = LiveSession(Mock(output=output), {"device": ["cpu"]})

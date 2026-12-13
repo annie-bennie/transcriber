@@ -132,9 +132,6 @@ class Handler(BaseHTTPRequestHandler):
             self.headers_for("text/html; charset=utf-8")
             page = "browser.html" if self.path == self.server.route else "live.html"
             self.wfile.write(Path(__file__).with_name(page).read_bytes())
-            if page == "live.html" and self.server.prepare_live.acquire(blocking=False):
-                from .live import prepare_imports
-                threading.Thread(target=prepare_imports, daemon=True).start()
         elif self.path == self.server.route + "capture.js":
             self.headers_for("text/javascript")
             self.wfile.write(Path(__file__).with_name("capture.js").read_bytes())
@@ -176,6 +173,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.busy.release()
                 self.send_error(409)
                 return
+            if self.server.preload:
+                self.server.preload.release(self.server)
             self.headers_for("text/plain")
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
@@ -189,6 +188,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.live:
                 self.send_error(409)
                 return
+            if self.server.preload:
+                self.server.preload.release(self.server)
             self.headers_for("application/x-ndjson")
             options = parse_qs(url.query)
             link = youtube_video(options["youtube"][0]) if "youtube" in options else None
@@ -251,7 +252,7 @@ def serve(output_dir=None):
         server.busy = threading.Lock()
         server.files = {}
         server.live = None
-        server.prepare_live = threading.Lock()
+        server.preload = None
         server.route = "/" + secrets.token_urlsafe(24) + "/"
         server.origin = f"http://127.0.0.1:{server.server_port}"
         address = server.origin + server.route

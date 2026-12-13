@@ -102,6 +102,11 @@ audio input, click the device list button and select it as the meeting source.
 the level meters let you check each
 source before anyone starts speaking.
 
+on cuda with at least 6 GiB free, opening the live page preloads a cached
+turbo model. you can start immediately. idle weights are released after two
+minutes, when you leave the page or when you switch to cpu or base.
+opening the page alone never downloads weights or turns on the microphone.
+
 the live page shows provisional words in italics while you speak. completed
 phrases replace them after a pause. during continuous speech, the app sends
 up to 8 seconds of audio at a time on cuda and 12 seconds elsewhere. turn off
