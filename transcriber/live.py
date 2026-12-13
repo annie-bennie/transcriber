@@ -24,6 +24,7 @@ class LivePreload:
 
     def __init__(self, server):
         self.backend = make_backend("whisper", "turbo", "cuda")
+        self.phase = "checking"
         self.cancelled = threading.Event()
         self.claimed = threading.Event()
         self.worker = threading.Thread(target=self.load, daemon=True)
@@ -42,6 +43,8 @@ class LivePreload:
         # A quick settings toggle can cancel a load already inside torch.
         with self.loading:
             self._load_cached()
+            if self.phase != "ready":
+                self.phase = "deferred"
 
     def _load_cached(self):
         try:
@@ -58,6 +61,7 @@ class LivePreload:
             # Loading by name can trigger a download for a damaged cache. Verify
             # the official digest and use the local path for this live-only model.
             expected = whisper._MODELS[self.backend.model_name].split("/")[-2]
+            self.phase = "verifying"
             digest = hashlib.sha256()
             with path.open("rb") as checkpoint:
                 while block := checkpoint.read(4 * 1024**2):
@@ -66,13 +70,16 @@ class LivePreload:
                     digest.update(block)
             if digest.hexdigest() != expected or self.cancelled.is_set():
                 return
+            self.phase = "loading"
             self.backend.model = whisper.load_model(str(path), device="cuda")
             if not self.claimed.is_set() and not self.cancelled.is_set():
                 # Initialize the decoder on synthetic silence, never microphone audio.
                 import numpy as np
+                self.phase = "warming"
                 self.backend.model.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32),
                                               language="ru", verbose=None, temperature=0,
                                               sample_len=1)
+                self.phase = "ready"
             torch.cuda.empty_cache()
         except Exception:
             # Keep valid weights if only the synthetic pass failed. Otherwise

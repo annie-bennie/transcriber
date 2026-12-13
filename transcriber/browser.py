@@ -135,6 +135,11 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == self.server.route + "capture.js":
             self.headers_for("text/javascript")
             self.wfile.write(Path(__file__).with_name("capture.js").read_bytes())
+        elif self.path == self.server.route + "live/readiness":
+            # Polling must not compete with start or audio uploads for server.busy.
+            idle = self.server.preload
+            self.headers_for("application/json")
+            self.wfile.write(json.dumps({"phase": idle.phase if idle else "idle"}).encode())
         elif self.path in self.server.files:
             path = self.server.files[self.path]
             self.headers_for("application/octet-stream", path.name)

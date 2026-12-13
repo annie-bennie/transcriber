@@ -92,7 +92,7 @@ the first model downloads. each run gets its own folder under `~/Transcripts`
 (change it with `--ui --output-dir PATH`). open the finished text in the
 browser or download a copy of the TXT or JSON.
 
-### live transcription (experimental branch)
+### live transcription (experimental)
 
 open the live link above the file picker. select a microphone, meeting audio,
 or both. for a call in headphones, select both, share the meeting tab and tick
@@ -103,7 +103,8 @@ the level meters let you check each
 source before anyone starts speaking.
 
 on cuda with at least 6 GiB free, opening the live page preloads a cached
-turbo model. you can start immediately. idle weights are released after two
+turbo model. you can start immediately or wait for the green indicator above
+the transcript for a faster first caption. idle weights are released after two
 minutes, when you leave the page or when you switch to cpu or base.
 opening the page alone never downloads weights or turns on the microphone.
 
