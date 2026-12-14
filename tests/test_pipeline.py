@@ -980,6 +980,25 @@ with TemporaryDirectory() as output:
     check("reject external folder", history.local_path(root, "..", "test.txt", ".txt"), None)
     refined.unlink()
     check("skip deleted files", list(history.entries(root)), [])
+
+with TemporaryDirectory() as output:
+    root = Path(output)
+    folder = root / "live-123"
+    folder.mkdir()
+    report = folder / "transcript.txt"
+    text = "[00:00:02] Mic: hello\n"
+    report.write_text(text, encoding="utf-8")
+    key = history.register(report, "Meeting", "live")
+    rows = history.segments(None, text)
+    edits = history.corrections(root, key, rows)
+    edits["changes"] = {"names": {"Mic": "Ann"}, "phrases": {"0": "Hello!"}}
+    check("first revision", history.save_corrections(root, key, edits), 1)
+    check("stale tab cannot overwrite", history.save_corrections(root, key, edits), None)
+    check("saved edits", history.corrections(root, key, rows)["changes"], edits["changes"])
+    check("original still intact", report.read_text(encoding="utf-8"), text)
+    report.write_text(text + text, encoding="utf-8")
+    edits["version"] = 1
+    check("new source rejects old changes", history.save_corrections(root, key, edits), None)
 from transcriber.recovery import available, recover
 
 with TemporaryDirectory() as output:

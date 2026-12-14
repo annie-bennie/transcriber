@@ -38,6 +38,9 @@ nav{margin:16px 0}
 #past{border:1px solid #ccd8d7;border-radius:18px;width:min(760px,85vw);color:inherit;padding:22px}
 #past::backdrop{background:#10272966}
 #past article{padding:10px 0;max-height:56vh}
+#editor textarea,#editor input{display:block;box-sizing:border-box;width:100%;font:inherit;border:1px solid #9cafb3;border-radius:8px;padding:8px;margin:4px 0 14px}
+#editor textarea{resize:vertical;min-height:84px}
+#editRows{overflow:auto;max-height:44vh}
 @media(max-width:520px){#records button{align-items:flex-start;flex-direction:column}}
 [hidden]{display:none!important}
 </style>
@@ -100,7 +103,7 @@ nav{margin:16px 0}
 </section>
 <dialog id="past" aria-labelledby="pastTitle">
 <header><h2 id="pastTitle"></h2><button id="closePast" type="button">Закрыть</button></header>
-<nav>
+<nav id="viewTools">
 <label>Вид текста<select id="pastMode">
 <option value="original">Исходный результат</option>
 <option value="lecture">По спикерам</option>
@@ -108,8 +111,15 @@ nav{margin:16px 0}
 <option value="timed">Реплики с временем</option>
 </select></label>
 <button id="copyText" type="button">Копировать текст</button>
+<button id="editText" type="button">Исправить текст и имена</button>
 <a id="pastTxt">Скачать TXT</a><a id="pastJson">Исходный JSON</a></nav>
 <small id="resultStatus" role="status"></small>
+<div id="editor" hidden>
+<small>Имена заменятся во всей записи. Исходные TXT и JSON останутся без изменений.</small>
+<div id="editRows"></div>
+<nav><button id="prevRows">Назад</button><small id="rowPage"></small><button id="nextRows">Далее</button></nav>
+<nav><button id="saveEdits">Сохранить правки</button><button id="discardEdits">Отмена</button></nav>
+</div>
 <article id="pastText" tabindex="0"></article>
 </dialog>
 <button id="quit" type="button">Завершить программу</button>
@@ -131,7 +141,6 @@ async function openRecord(id) {
     el('historyStatus').textContent = 'Не удалось открыть запись. Проверьте папку результатов.';
   }
 }
-el('closePast').onclick = () => el('past').close();
 function renderHistory() {
   const term = el('search').value.trim().toLowerCase();
   const matches = records.filter(r => r.title.toLowerCase().includes(term));

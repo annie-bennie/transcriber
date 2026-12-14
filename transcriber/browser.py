@@ -235,6 +235,8 @@ class Handler(BaseHTTPRequestHandler):
                 info, report, state = next(history.entries(self.server.output, identifier))
                 info["text"] = report.read_text(encoding="utf-8")
                 info["segments"] = history.segments(state, info["text"])
+                info.update(history.corrections(self.server.output, identifier,
+                                                info["segments"]))
             except (StopIteration, OSError, sqlite3.Error, ValueError):
                 self.send_error(404)
                 return
@@ -312,6 +314,23 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if self.headers.get("Origin") != self.server.origin:
             self.send_error(403)
+            return
+        if url.path.startswith(self.server.route + "edit/"):
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                if not 0 < size <= 8 * 1024**2:
+                    raise ValueError
+                version = history.save_corrections(
+                    self.server.output, url.path.rsplit("/", 1)[-1],
+                    json.loads(self.rfile.read(size)))
+            except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, StopIteration):
+                self.send_error(400)
+                return
+            if version is None:
+                self.send_error(409)
+                return
+            self.headers_for("application/json")
+            self.wfile.write(json.dumps({"version": version}).encode())
             return
         if url.path in (self.server.route + "preferences/files",
                         self.server.route + "preferences/live"):

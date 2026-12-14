@@ -127,6 +127,11 @@ older recordings and CLI results are not scanned. open an existing JSON in
 the file picker to add a copy to the list.
 open a result to switch between the original, speaker paragraphs, plain text
 and timestamped lines. copy or download the selected view without rerunning recognition.
+**Исправить текст и имена** lets you edit phrases and rename a speaker throughout
+the recording. saved corrections live in the local index, including any text
+you changed. keep the index with your recordings when moving them. the original
+TXT and JSON stay unchanged. removing a recording folder manually leaves its
+metadata and corrections in the index.
 
 ### live transcription (experimental)
 
