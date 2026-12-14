@@ -73,6 +73,17 @@ def verify(folder):
             assert page.inner_text("#pastText") == "Привет."
             page.select_option("#pastMode", "timed")
             assert page.inner_text("#pastText") == "[00:00:00] A: Привет."
+            page.click("#editText")
+            page.fill("#editRows input", "Анна")
+            page.fill("#editRows textarea", "Добрый день.")
+            page.click("#saveEdits")
+            page.get_by_text("Правки сохранены в истории.", exact=True).wait_for()
+            page.click("#closePast")
+            page.click("#records button")
+            page.locator("#past").wait_for()
+            assert page.inner_text("#pastText") == "Анна: Добрый день."
+            page.select_option("#pastMode", "original")
+            assert page.inner_text("#pastText").strip() == "A: Привет."
             page.locator("#closePast").click()
             page.locator("a[href=live]").click()
             # A silent virtual microphone exercises worklet capture without model downloads.
