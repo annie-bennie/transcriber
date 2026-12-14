@@ -15,6 +15,7 @@ from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
 
+from . import history
 from .asr import Transcription, excessive_word_rate, make_backend
 from .compat import default_device, patch_torchaudio
 from .config import SAMPLE_RATE
@@ -553,6 +554,7 @@ def handle_live(handler, action, options):
             if server.preload:
                 server.preload.release(server)
             report = recover_session(server.output / identifier)
+            history.register(report, "Встреча", "recovered")
             link = server.route + secrets.token_urlsafe(20)
             server.files[link] = report
             response = {"txt": link, "text": report.read_text(encoding="utf-8"),
@@ -581,6 +583,7 @@ def handle_live(handler, action, options):
             server.live = session
             link = server.route + secrets.token_urlsafe(20)
             server.files[link] = session.path
+            history.register(session.path, "Встреча", "live")
             response = {"session": session.token, "txt": link, "folder": str(session.folder),
                         "storage": warning,
                         "model": session.backend.model_name, "device": session.backend.device,
@@ -611,6 +614,7 @@ def handle_live(handler, action, options):
                 if session.recording and session.tracks and options.get("refine") == ["1"]:
                     session.release_models()
                     report = session.refine()
+                    history.register(report, "Встреча", "refined")
                     link = server.route + secrets.token_urlsafe(20)
                     server.files[link] = report
                     response.update(txt=link, text=report.read_text(encoding="utf-8"))

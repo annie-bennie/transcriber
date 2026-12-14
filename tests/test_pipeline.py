@@ -963,7 +963,23 @@ with TemporaryDirectory() as output:
     check("session cleanup removes the buffer", folder.exists(), False)
     check("default capture has no journal", (session.folder / ".queue.sqlite").exists(), False)
 
-from transcriber import preferences
+from transcriber import history, preferences
+
+with TemporaryDirectory() as output:
+    root = Path(output)
+    folder = root / "live-123"
+    folder.mkdir()
+    path = folder / "transcript.txt"
+    path.write_text("test")
+    check("unregistered files stay private", list(history.entries(root)), [])
+    key = history.register(path, "Meeting", "live")
+    refined = folder / "refined.txt"
+    refined.write_text("refined")
+    check("live refinement keeps id", history.register(refined, "Meeting", "refined"), key)
+    check("reopen latest version", next(history.entries(root, key))[1], refined)
+    check("reject external folder", history.local_path(root, "..", "test.txt", ".txt"), None)
+    refined.unlink()
+    check("skip deleted files", list(history.entries(root)), [])
 from transcriber.recovery import available, recover
 
 with TemporaryDirectory() as output:
