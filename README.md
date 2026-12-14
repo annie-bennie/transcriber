@@ -100,6 +100,9 @@ space and cached file models. checking the inventory does not download weights.
 use **Скачать** next to a missing group to download it before your first file.
 **Проверить и восстановить** checks the Whisper checksum and downloads a replacement
 if needed. the live CPU engine can require its own separate model download.
+the optional **Проверить обновления на GitHub** button checks for a newer
+stable release. it contacts GitHub only when pressed, without sending your
+recordings or preferences. it opens a release link for you to review.
 use **Запомнить** to save defaults separately for files and live meetings in the
 results directory. links, filenames, audio device ids and consent to keep audio
 for recovery or refinement are never part of these defaults.
