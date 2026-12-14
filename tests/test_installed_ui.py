@@ -82,6 +82,11 @@ def verify(folder):
             page.click("#records button")
             page.locator("#past").wait_for()
             assert page.inner_text("#pastText") == "Анна: Добрый день."
+            page.click("#exports summary")
+            for kind in ("srt", "vtt"):
+                with page.expect_download() as downloaded:
+                    page.click("#" + kind)
+                assert "Анна: Добрый день." in downloaded.value.path().read_text("utf-8")
             page.select_option("#pastMode", "original")
             assert page.inner_text("#pastText").strip() == "A: Привет."
             page.locator("#closePast").click()

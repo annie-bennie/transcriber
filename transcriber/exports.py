@@ -99,7 +99,14 @@ def srt(title, rows):
     return "\n".join(blocks).encode("utf-8")
 
 
+def vtt(title, rows):
+    blocks = [f"{subtitle_time(start, '.')} --> {subtitle_time(end, '.')}\n{text}\n"
+              for start, end, text in cues(rows)]
+    return ("WEBVTT\n\n" + "\n".join(blocks)).encode("utf-8")
+
+
 FORMATS = {"md": ("text/markdown; charset=utf-8", markdown),
+           "vtt": ("text/vtt; charset=utf-8", vtt),
            "srt": ("application/x-subrip; charset=utf-8", srt),
            "docx": (DOCX + ".document", docx)}
 

@@ -973,6 +973,8 @@ subtitle_rows = [{"speaker": "Анна", "start": 3599.9999, "end": 3602.035,
 check("subtitle timing rolls over to the next hour",
       exports.srt("", subtitle_rows).decode(),
       "1\n01:00:00,000 --> 01:00:02,035\nАнна: Привет!\n")
+check("WebVTT header and time separators", exports.vtt("", subtitle_rows).decode(),
+      "WEBVTT\n\n01:00:00.000 --> 01:00:02.035\nАнна: Привет!\n")
 
 with TemporaryDirectory() as output:
     root = Path(output)
