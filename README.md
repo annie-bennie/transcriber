@@ -109,6 +109,11 @@ reload the page or reopen the same local link to see the latest job. keep the
 local server running. cancelling recognition stops the worker and keeps any
 json checkpoint already written. live capture needs its tab to stay open.
 
+select multiple files to run them one at a time with the same settings. keep
+the tab open for the queue. only the current file has reached the server.
+you can cancel that file or stop the queue after it finishes. a failed file
+doesn't stop the following ones. find completed results in **Мои записи**.
+
 to resume an interrupted local file after restarting the app, select the same
 recording with the same filename, language and text format. the app checks the file contents
 and copies the saved checkpoint to a new result folder. the first checkpoint
