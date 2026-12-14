@@ -1,9 +1,9 @@
 class Transcriber < Formula
   desc "Local transcription with speaker separation and speech measurements"
   homepage "https://github.com/annie-bennie/transcriber"
-  url "https://github.com/annie-bennie/transcriber/archive/1cfc132d8a1a097d87d3384a7a3f75c6df90ae05.tar.gz"
-  version "0.8.1"
-  sha256 "551f6f3861d1f4d4b7797dcc465851d573f3dea8088ad6bb31edd3760c078927"
+  url "https://github.com/annie-bennie/transcriber/archive/50faa494790c382fa88b1405d75142801e0b2614.tar.gz"
+  version "0.9.0"
+  sha256 "3ba9a5954b2d45a7d3687412728e35a66ebf023acf794d19d60a6a6fc92a923a"
   license "MIT"
 
   depends_on arch: :arm64
