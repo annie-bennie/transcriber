@@ -970,6 +970,23 @@ check("auto mode discards implausible GPU output", (result.text, result.device),
       (good["text"], "cpu"))
 check("GPU is available for the next recording", backend.model.to.call_args_list,
       [call("cpu"), call("mps")])
+# macOS 26 produced short, garbled transcripts below the 40-word cutoff.
+for count in (29, 38):
+    dense = {"text": "garden " * count, "segments": []}
+    backend.model.transcribe.side_effect = [dense, good]
+    result = backend.transcribe(audio, "en", allow_cpu_retry=True)
+    check(f"short MPS runaway ({count} words) retries on CPU", result.device, "cpu")
+garbled = {"text": "HampиEM化.", "segments": []}
+backend.model.transcribe.side_effect = [garbled, good]
+check("mixed alphabets within one word trigger an MPS retry",
+      backend.transcribe(audio, "en", allow_cpu_retry=True).device, "cpu")
+normal = {"text": "Встреча в İstanbul. Welcome.", "segments": []}
+backend.model.transcribe.side_effect = [normal]
+check("different languages in separate words stay on MPS",
+      backend.transcribe(audio, "ru", allow_cpu_retry=True).device, "mps")
+backend.model.transcribe.side_effect = [garbled]
+check("explicit MPS never silently switches devices",
+      backend.transcribe(audio, "en").device, "mps")
 backend.model.transcribe.side_effect = [bad]
 check("explicit GPU reports implausible output",
       _raises(lambda: backend.transcribe(audio, "en"), RuntimeError), True)

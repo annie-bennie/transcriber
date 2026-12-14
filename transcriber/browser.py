@@ -38,7 +38,7 @@ def youtube_video(link):
 
 def progress(line):
     if "retrying recognition on cpu" in line:
-        return {"stage": "Слишком много слов для длительности записи. Повтор на CPU",
+        return {"stage": "Ненадёжное распознавание на GPU. Повтор на CPU",
                 "reset": True}
     count = re.search(r"\]\s+(measuring|diarization: [\w -]+): (\d+)/(\d+) ", line)
     if count:
