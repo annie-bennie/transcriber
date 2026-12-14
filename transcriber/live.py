@@ -18,6 +18,7 @@ from .asr import Transcription, excessive_word_rate, make_backend
 from .compat import default_device, patch_torchaudio
 from .config import SAMPLE_RATE
 from .ui_errors import describe_error
+from .storage import storage_warning
 
 
 def live_choice(options):
@@ -513,7 +514,10 @@ def handle_live(handler, action, options):
                 raise RuntimeError("Не удалось подготовить модель. " + idle.error)
             response = {"ready": True}
         elif action == "start":
+            warning = storage_warning(server.output)
             session = LiveSession(server, options)
+            session.storage = warning
+            session.storage_checked = time.monotonic()
             session.prepare(server)
             if server.preload:
                 server.preload.release(server, wait=False)
@@ -521,6 +525,7 @@ def handle_live(handler, action, options):
             link = server.route + secrets.token_urlsafe(20)
             server.files[link] = session.path
             response = {"session": session.token, "txt": link, "folder": str(session.folder),
+                        "storage": warning,
                         "model": session.backend.model_name, "device": session.backend.device,
                         "engine": "CTranslate2" if session.optimized_cpu else "PyTorch"}
         elif action in ("chunk", "preview"):
@@ -533,6 +538,13 @@ def handle_live(handler, action, options):
             response = session.accept(raw, options, preview=action == "preview")
         elif action == "results":
             response = {"rows": session.collect()}
+            if time.monotonic() - session.storage_checked >= 15:
+                session.storage_checked = time.monotonic()
+                try:
+                    session.storage = storage_warning(session.folder)
+                except ValueError as exc:
+                    session.storage = str(exc)
+            response["storage"] = session.storage
             if session.warning:
                 response["warning"] = session.warning
         elif action == "stop":

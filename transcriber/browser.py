@@ -18,6 +18,7 @@ from .config import MEDIA_EXTS
 from .render import write_output
 from .state import load_state, rebuild_derived
 from .ui_errors import describe_error
+from .storage import storage_warning
 
 
 def youtube_video(link):
@@ -215,6 +216,9 @@ class Handler(BaseHTTPRequestHandler):
                     or options["format"][0] not in ("lecture", "detailed")
                     or not re.fullmatch("[a-z]{2,3}", options["language"][0])):
                 raise ValueError("Проверьте формат файла и код языка.")
+            warning = storage_warning(self.server.output, size)
+            if warning:
+                self.emit({"warning": warning})
             stem = re.sub(r"[^\w .-]", "_", name.stem)[:55].strip(" .") or "audio"
             folder = Path(tempfile.mkdtemp(prefix=stem + "-", dir=self.server.output))
             with tempfile.TemporaryDirectory() as tmp:
