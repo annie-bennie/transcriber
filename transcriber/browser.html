@@ -67,6 +67,7 @@ nav{margin:16px 0}
 <div id="info"></div>
 <small id="warning" role="alert"></small>
 <progress id="bar" aria-label="Ход обработки"></progress>
+<button id="cancel" type="button" hidden>Отменить обработку</button>
 <small id="details"></small><small id="elapsed"></small>
 <small id="draft">Здесь появятся первые фразы. Имена спикеров и оформление добавятся в конце.</small>
 <nav id="links" hidden>
@@ -149,7 +150,29 @@ el('form').onsubmit = async event => {
   el('warning').textContent = '';
   el('info').textContent = online ? 'YouTube' : source.name;
   let duration = 0;
+  let cancelled = false;
   function update(data) {
+    if (data.cancel) {
+      const button = el('cancel');
+      button.hidden = button.disabled = false;
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          const response = await fetch('cancel?id=' + data.cancel, {method:'POST'});
+          if (!response.ok) throw Error();
+        } catch {
+          el('warning').textContent = 'Не удалось подтвердить отмену. Проверьте состояние задачи.';
+          button.disabled = false;
+        }
+      };
+    }
+    if (data.cancelled) {
+      cancelled = true;
+      el('draft').hidden = true;
+      stage.textContent = 'Обработка отменена';
+      el('warning').textContent = data.saved ? 'Промежуточный JSON сохранён в папке результатов.' :
+        'Обработка остановлена до первого сохранения.';
+    }
     if (data.warning) el('warning').textContent = data.warning;
     if (data.reset) preview.textContent = '';
     if (data.diagnostic) {
@@ -212,10 +235,11 @@ el('form').onsubmit = async event => {
       pending = lines.pop();
       for (const line of lines) update(JSON.parse(line));
     }
-    if (el('links').hidden) throw Error('Соединение прервалось. Проверьте папку результатов.');
+    if (!cancelled && el('links').hidden) throw Error('Соединение прервалось. Проверьте папку результатов.');
   } catch (error) {
     stage.textContent = 'Ошибка · ' + error.message;
   } finally {
+    el('cancel').hidden = true;
     clearInterval(timer);
     el('quit').disabled = false;
     tick();
