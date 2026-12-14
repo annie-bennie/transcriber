@@ -134,7 +134,7 @@ TXT and JSON stay unchanged. removing a recording folder manually leaves its
 metadata and corrections in the index.
 **Экспорт с сохранёнными правками** downloads a Markdown or Word (DOCX) document with one
 paragraph per speaker turn, including saved names and corrections.
-SRT subtitles are available for results with start and end times for each
+SRT and WebVTT subtitles are available for results with start and end times for each
 segment. live TXT records have start times only.
 
 ### live transcription (experimental)
