@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import webbrowser
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -72,10 +73,36 @@ def progress(line):
 
 class FileJob:
     def __init__(self):
+        self.started = int(time.time() * 1000)
+        self.changed = threading.Condition()
+        self.events = []
+        self.finished = False
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()
         self.worker = None
         self.cancelled = False
+
+    def publish(self, event):
+        with self.changed:
+            self.events.append(event)
+            self.changed.notify_all()
+
+    def finish(self):
+        with self.changed:
+            self.finished = True
+            self.worker = None
+            self.changed.notify_all()
+
+    def follow(self):
+        index = 0
+        while True:
+            with self.changed:
+                self.changed.wait_for(lambda: self.finished or index < len(self.events))
+                if index == len(self.events):
+                    return
+                event = self.events[index]
+                index += 1
+            yield event
 
     def cancel(self, token):
         import psutil
@@ -165,7 +192,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path in (self.server.route, self.server.route + "live"):
+        if self.path == self.server.route + "current":
+            job = self.server.job
+            if not job:
+                self.send_response(204)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
+            self.headers_for("application/x-ndjson")
+            for event in job.follow():
+                if not self.send_event(event):
+                    break
+        elif self.path in (self.server.route, self.server.route + "live"):
             self.headers_for("text/html; charset=utf-8")
             page = "browser.html" if self.path == self.server.route else "live.html"
             self.wfile.write(Path(__file__).with_name(page).read_bytes())
@@ -195,11 +233,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def emit(self, event):
+        if getattr(self, "file_job", None):
+            self.file_job.publish(event)
+        if not getattr(self, "disconnected", False):
+            self.disconnected = not self.send_event(event)
+
+    def send_event(self, event):
         try:
             self.wfile.write((json.dumps(event) + "\n").encode())
             self.wfile.flush()
+            return True
         except OSError:
-            pass  # finish saving the result even if the tab closes
+            return False  # keep processing after the tab closes
 
     def do_POST(self):
         url = urlsplit(self.path)
@@ -274,10 +319,13 @@ class Handler(BaseHTTPRequestHandler):
                                          "к видео или выберите скачанный файл.")
                 else:
                     self.copy_upload(source, size)
-                self.emit({"stage": "Подготовка", "folder": str(folder)})
+                # Only expose jobs once the input no longer depends on the client.
+                self.connection.settimeout(5)
+                job = self.file_job = self.server.job = FileJob()
+                self.emit({"stage": "Подготовка", "folder": str(folder),
+                           "started": job.started, "name": name.name, "warning": warning})
                 if suffix == ".json":
                     self.emit({"stage": "Форматирование сохранённого текста"})
-                job = self.server.job = FileJob()
                 result = process(source, folder, options, self.emit, job)
                 if result is None:
                     self.emit({"cancelled": True,
@@ -293,7 +341,8 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             self.emit(describe_error(exc))
         finally:
-            self.server.job = None
+            if getattr(self, "file_job", None):
+                self.file_job.finish()
             self.server.busy.release()
 
     def copy_upload(self, source, size):

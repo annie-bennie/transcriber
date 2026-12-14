@@ -57,6 +57,9 @@ def verify(folder):
             with page.expect_download() as downloaded:
                 page.locator("#txt").click()
             assert downloaded.value.path().read_text(encoding="utf-8") == "A: Привет.\n"
+            page.reload()
+            page.locator("#txt").wait_for()
+            assert page.locator("#preview").inner_text().strip() == "A: Привет."
             page.locator("a[href=live]").click()
             # A silent virtual microphone exercises worklet capture without model downloads.
             page.evaluate("""() => {
