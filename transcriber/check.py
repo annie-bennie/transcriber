@@ -63,7 +63,11 @@ def cached_repos():
     """repo ids already in the hugging face cache, or None if that cannot be read."""
     try:
         from huggingface_hub import scan_cache_dir
-        return {repo.repo_id for repo in scan_cache_dir().repos}
+        from huggingface_hub.errors import CacheNotFound
+        try:
+            return {repo.repo_id for repo in scan_cache_dir().repos}
+        except CacheNotFound:
+            return set()  # normal before the first download
     except Exception:
         return None
 
