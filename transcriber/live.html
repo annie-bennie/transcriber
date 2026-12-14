@@ -69,6 +69,10 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <nav><button id="startLive" type="submit" form="form">Начать</button>
 <button id="pause" type="button" hidden>Пауза</button>
 <button type="button" id="stop" disabled>Остановить</button><a id="download" hidden>Скачать TXT</a></nav>
+<div id="changeMic" hidden>
+<label>Сменить микрофон на паузе<select id="nextMic"></select></label>
+<small id="micStatus" role="status"></small>
+</div>
 <details id="names" hidden><summary>Имена спикеров</summary>
 <small>Изменения видны в тексте и в скачиваемой копии TXT. Исходный файл остаётся в папке записи.</small>
 <div id="speakers"></div></details>
@@ -517,12 +521,62 @@ async function finish(s,refine) {
     bar.hidden=info.hidden=true;
   }
 }
+async function offerMicrophones(s) {
+  const mic = s.streams.find(item => item.track === 'mic');
+  if (!mic) return;
+  const select = el('nextMic');
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    if (run !== s || !s.paused || s.stopping) return;
+    const current = mic.stream.getAudioTracks()[0].getSettings().deviceId;
+    select.replaceChildren(new Option('Оставить текущий микрофон',''));
+    for (const d of devices) {
+      if (d.kind !== 'audioinput' || !d.deviceId || d.deviceId === current ||
+          (el('source').value === 'both' && d.deviceId === el('meetingDevice').value)) continue;
+      select.add(new Option(d.label || 'Аудиовход', d.deviceId));
+    }
+    el('changeMic').hidden = select.length < 2;
+  } catch { el('changeMic').hidden = true; }
+}
+el('nextMic').onchange = async () => {
+  const s = run, select = el('nextMic'), id = select.value;
+  if (!id || !s?.paused || s.stopping) return;
+  const mic = s.streams.find(item => item.track === 'mic');
+  const slot = s.nodes.find(item => item.track === 'mic');
+  let replacement;
+  el('pause').disabled = select.disabled = true;
+  try {
+    replacement = await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:id}}});
+    if (run !== s || s.stopping || !s.paused) return;
+    const audio = replacement.getAudioTracks()[0];
+    audio.enabled = false;
+    const input = s.ctx.createMediaStreamSource(replacement);
+    input.connect(slot.node);
+    slot.input.disconnect();
+    slot.input = input;
+    mic.stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+    mic.stream = replacement;
+    replacement = null;
+    audio.onended = () => {s.warning='Микрофон отключён. Захват завершён.';void stop(s);};
+    el('micStatus').textContent = 'Выбран микрофон · ' + (audio.label || select.selectedOptions[0].textContent);
+    await offerMicrophones(s);
+  } catch (e) {
+    select.value = '';
+    el('micStatus').textContent = inputError(e) + ' Предыдущий микрофон сохранён.';
+  } finally {
+    replacement?.getTracks().forEach(t => t.stop());
+    el('pause').disabled = select.disabled = false;
+  }
+};
 el('pause').onclick = () => {
   const s = run;
   if (!s || s.stopping || !s.session) return;
   const paused = !s.paused;
+  el('changeMic').hidden = true;
   if (paused) {
     s.paused = performance.now();
+    el('micStatus').textContent = '';
+    void offerMicrophones(s);
     // Keep an idle, paused session alive without sending silence.
     s.keepalive = setInterval(() => {
       s.queue = s.queue.then(async () => {
@@ -544,6 +598,7 @@ el('pause').onclick = () => {
 async function stop(s) {
   if (!s || s.stopping) return;
   s.stopping=true;
+  el('changeMic').hidden=true;
   clearInterval(s.keepalive);
   el('pause').hidden=true;
   s.finished=performance.now();
@@ -687,7 +742,7 @@ el('form').onsubmit = async ev => {
       });
       input.connect(node);
       node.connect(s.ctx.destination); // the worklet emits silence to the playback device
-      s.nodes.push({node,input,ended});
+      s.nodes.push({node,input,ended,track});
       stream.getTracks().forEach(t=>t.onended=()=>{s.warning='Источник отключён. Захват завершён.';void stop(s);});
     }
     el('stop').disabled=false;
