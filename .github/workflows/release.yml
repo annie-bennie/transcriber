@@ -62,6 +62,10 @@ jobs:
     needs: draft
     uses: ./.github/workflows/windows-installer.yml
 
+  desktop:
+    needs: draft
+    uses: ./.github/workflows/desktop.yml
+
   mps:
     needs: draft
     uses: ./.github/workflows/mps.yml
@@ -71,7 +75,7 @@ jobs:
     uses: ./.github/workflows/homebrew.yml
 
   publish:
-    needs: [draft, tests, mps, homebrew, installer]
+    needs: [draft, tests, mps, homebrew, installer, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -80,6 +84,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: windows-setup
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
       - name: Publish the checked tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -87,7 +95,8 @@ jobs:
           git fetch --no-tags origin "$GITHUB_REF"
           test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
           test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
-          gh release upload "$GITHUB_REF_NAME" Transcriber-Setup.exe --clobber
+          gh release upload "$GITHUB_REF_NAME" Transcriber-Setup.exe \
+            Transcriber-{linux-amd64,linux-arm64,macos-arm64}.tar.gz --clobber
           gh release edit "$GITHUB_REF_NAME" --draft=false
 
   images:

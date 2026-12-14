@@ -39,6 +39,29 @@ python windows/build.py dist
 use a clean dist directory. the installer test in GitHub Actions uses a separate
 folder and does not change desktop shortcuts.
 
+## desktop archives for linux and apple silicon
+
+for releases that include desktop archives, choose one file and extract it.
+these archives are not in v0.9.1. they include uv and the application wheel.
+the installer downloads python and dependencies into your user directory.
+allow several gigabytes and keep the installer open until the check finishes.
+
+| archive | run from the extracted directory | shortcut |
+|---|---|---|
+| `Transcriber-linux-amd64.tar.gz` | `sh install.sh` | applications menu |
+| `Transcriber-linux-arm64.tar.gz` | `sh install.sh` | applications menu |
+| `Transcriber-macos-arm64.tar.gz` | `sh Install.command` | `~/Applications/Transcriber.app` |
+
+linux x86-64 selects CUDA when `nvidia-smi` succeeds. use `sh install.sh --cpu`
+to force the cpu build. linux arm64 uses CPU. apple silicon uses the native
+PyTorch build with MPS support. if macOS blocks an unsigned download, use the
+Homebrew installation in the readme.
+
+the command-line executable is `~/.local/share/transcriber/env/bin/transcribe`
+on linux (under `$XDG_DATA_HOME` if set) or
+`~/Library/Application Support/Transcriber/env/bin/transcribe` on macOS.
+you can remove the extracted archive folder after a successful installation.
+
 ## manual installation
 
 Use Python 3.10, 3.11 or 3.12. DiariZen requires NumPy 1.26.4.
