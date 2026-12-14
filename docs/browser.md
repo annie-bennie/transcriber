@@ -107,7 +107,11 @@ if the browser needs a fresh click to share a tab, click start again when
 prompted. check for the recording status before you begin speaking.
 
 the live page shows provisional words in italics while you speak. completed
-phrases replace them after a pause. during continuous speech, the app sends
+phrases replace them after a pause. the delay shown for a phrase measures
+the time from closing its audio chunk to receiving the final reply.
+the queue timer shows how long the oldest outstanding chunk has waited, including
+processing. both exclude the time spent collecting audio inside a chunk.
+during continuous speech, the app sends
 up to 8 seconds of audio at a time on cuda and 12 seconds elsewhere. turn off
 previews to reduce the load on slower devices. microphone and meeting audio
 get separate labels and timestamps.

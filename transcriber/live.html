@@ -51,6 +51,8 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 </section>
 <section>
 <strong role="status" id="status">Можно начинать запись</strong>
+<small id="latency" hidden></small>
+<small id="backlog" role="alert"></small>
 <small id="readiness" role="status" hidden></small>
 <progress id="preparing" hidden aria-label="Подготовка модели"></progress>
 <progress id="finishBar" hidden aria-label="Ход обработки"></progress>
@@ -266,7 +268,21 @@ function editNames() {
   }
   el('names').hidden = !inputs.size;
 }
+function timing(s) {
+  if (!s.started) return;
+  const now = performance.now();
+  const oldest = s.sent.length ? (now - s.sent[0]) / 1000 : 0;
+  const elapsed = Math.floor(((s.finished || now) - s.started) / 1000);
+  const delay = s.delay == null ? '' : ' · Последняя фраза после закрытия фрагмента — ' +
+    s.delay.toFixed(1) + ' с';
+  el('latency').hidden = false;
+  el('latency').textContent = 'Длительность ' + clock(elapsed) + delay +
+    (s.pending ? ' · Старейший фрагмент в очереди ' + oldest.toFixed(1) + ' с' : '');
+  el('backlog').textContent = !s.error && oldest > 10 ?
+    'Распознавание отстаёт. Не закрывайте вкладку до окончания обработки.' : '';
+}
 function status(s) {
+  timing(s);
   const caption = s.stopping ? 'Завершение' : 'Идёт запись';
   message(caption + ' · ' + s.info + ' · фрагментов в очереди: ' + s.pending);
 }
@@ -323,6 +339,8 @@ async function collect(s) {
   if (warning) el('warning').textContent = warning;
   const follow = following();
   for (const {track,line} of rows) {
+    const sent = s.sent.shift();
+    if (line && sent != null) s.delay = (performance.now()-sent)/1000;
     el('draft-'+track).textContent = '';
     delete s.drafts[track];
     if (line) el('lines').append(line+'\n');
@@ -352,6 +370,7 @@ function enqueue(s, track, data) {
   }
   s.latest.delete(track);
   const seq = s.seq++;
+  s.sent.push(performance.now());
   s.pending++;
   status(s);
   s.queue = s.queue.then(async () => {
@@ -423,6 +442,7 @@ async function finish(s,refine) {
 async function stop(s) {
   if (!s || s.stopping) return;
   s.stopping=true;
+  s.finished=performance.now();
   clearTimeout(s.poll);
   el('stop').disabled=true;
   status(s);
@@ -440,6 +460,9 @@ async function stop(s) {
     }
   } catch(e) { s.error ||= e.message; }
   finally {
+    clearInterval(s.clockTimer);
+    timing(s);
+    el('backlog').textContent='';
     s.streams.forEach(({stream}) => stream.getTracks().forEach(t=>t.stop()));
     message(s.error ? 'Ошибка · '+s.error : s.warning || 'Запись завершена');
     editNames();
@@ -506,6 +529,8 @@ el('form').onsubmit = async ev => {
     return;
   }
   const s=run={streams:[], nodes:[], queue:Promise.resolve(), pending:0, seq:0,info:''};
+  s.sent=[];
+  el('latency').hidden=true;
   s.latest = new Map();
   s.drafts = {};
   s.nextPreview = 0;
@@ -578,6 +603,8 @@ el('form').onsubmit = async ev => {
       stream.getTracks().forEach(t=>t.onended=()=>{s.warning='Источник отключён. Захват завершён.';void stop(s);});
     }
     el('stop').disabled=false;
+    s.started=performance.now();
+    s.clockTimer=setInterval(()=>timing(s),500);
     status(s);
   } catch(e) {s.error=e.message;await stop(s);}
 };
