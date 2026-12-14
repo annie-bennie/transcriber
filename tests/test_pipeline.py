@@ -963,7 +963,7 @@ with TemporaryDirectory() as output:
     check("session cleanup removes the buffer", folder.exists(), False)
     check("default capture has no journal", (session.folder / ".queue.sqlite").exists(), False)
 
-from transcriber import history, preferences
+from transcriber import exports, history, preferences
 
 with TemporaryDirectory() as output:
     root = Path(output)
@@ -996,6 +996,8 @@ with TemporaryDirectory() as output:
     check("stale tab cannot overwrite", history.save_corrections(root, key, edits), None)
     check("saved edits", history.corrections(root, key, rows)["changes"], edits["changes"])
     check("original still intact", report.read_text(encoding="utf-8"), text)
+    md = exports.export(root, key, "md")[2].decode()
+    check("markdown uses edits", md, "# Meeting\n\n**Ann:** Hello!\n")
     report.write_text(text + text, encoding="utf-8")
     edits["version"] = 1
     check("new source rejects old changes", history.save_corrections(root, key, edits), None)
