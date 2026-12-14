@@ -10,6 +10,11 @@
 
 FROM python:3.10-slim-bookworm
 ARG TORCH=cpu
+ARG TARGETARCH
+RUN case "$TORCH/$TARGETARCH" in cpu/amd64|cpu/arm64|cu128/amd64) ;; *) exit 1 ;; esac \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends libgomp1 \
+ && rm -rf /var/lib/apt/lists/*
 
 # uv is mounted for this step rather than copied in: the image carries the environment, not the
 # tool that built it. no download cache either — kept in the layer it would double the size of
@@ -26,6 +31,8 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.12,source=/uv,target=/bin/uv \
  && echo triton > /tmp/cpu-excludes.txt \
  && uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt \
         $([ "${TORCH}" = cpu ] && echo --excludes /tmp/cpu-excludes.txt) \
+ && /opt/venv/bin/python -c "import torch, torchaudio, whisper, diarizen; import imageio_ffmpeg as ff; ff.get_ffmpeg_version()" \
+ && if [ "$TARGETARCH" = amd64 ]; then /opt/venv/bin/python -c "import faster_whisper"; fi \
  && useradd --create-home --uid 1000 transcriber \
  && install -d -o transcriber /out /models
 
@@ -40,5 +47,8 @@ USER transcriber
 ENV PATH=/opt/venv/bin:$PATH XDG_CACHE_HOME=/models PYTHONUNBUFFERED=1 \
     TRANSCRIBER_IMAGE_VARIANT=${TORCH}
 WORKDIR /in
+EXPOSE 8765
+RUN --network=none --mount=type=bind,source=docker/smoke.py,target=/tmp/smoke.py \
+    python /tmp/smoke.py
 ENTRYPOINT ["transcribe"]
 CMD ["--help"]
