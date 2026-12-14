@@ -144,6 +144,12 @@ def verify(folder):
             response = first_chunk.value.json()
             assert response == {"queued": 1}, response
             assert "Длительность" in page.inner_text("#latency")
+            page.click("#pause")
+            assert page.evaluate("run.paused > 0 && "
+                                 "!run.streams[0].stream.getAudioTracks()[0].enabled")
+            page.click("#pause")
+            assert page.evaluate("run.breaks > 0 && "
+                                 "run.streams[0].stream.getAudioTracks()[0].enabled")
             assert page.locator("#readiness").is_hidden()
             # Simulate both tracks outrunning inference, using real local uploads.
             page.evaluate("""() => {

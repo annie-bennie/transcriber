@@ -114,6 +114,9 @@ phrases replace them after a pause. the delay shown for a phrase measures
 the time from closing its audio chunk to receiving the final reply.
 the queue timer shows how long the oldest outstanding chunk has waited, including
 processing. both exclude the time spent collecting audio inside a chunk.
+**Пауза** finishes the current fragment and disables the audio tracks while
+keeping the browser's sharing session open. pending fragments can still add
+text. **Продолжить** resumes capture. paused time is excluded from timestamps.
 during continuous speech, the app sends
 up to 8 seconds of audio at a time on cuda and 12 seconds elsewhere. turn off
 previews to reduce the load on slower devices. microphone and meeting audio

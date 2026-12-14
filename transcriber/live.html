@@ -67,6 +67,7 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <aside id="drafts" aria-label="Предварительные слова"><div id="draft-mic"></div><div id="draft-shared"></div></aside>
 </div>
 <nav><button id="startLive" type="submit" form="form">Начать</button>
+<button id="pause" type="button" hidden>Пауза</button>
 <button type="button" id="stop" disabled>Остановить</button><a id="download" hidden>Скачать TXT</a></nav>
 <details id="names" hidden><summary>Имена спикеров</summary>
 <small>Изменения видны в тексте и в скачиваемой копии TXT. Исходный файл остаётся в папке записи.</small>
@@ -349,7 +350,7 @@ function timing(s) {
   if (!s.started) return;
   const now = performance.now();
   const oldest = s.sent.length ? (now - s.sent[0]) / 1000 : 0;
-  const elapsed = Math.floor(((s.finished || now) - s.started) / 1000);
+  const elapsed = Math.floor(((s.paused || s.finished || now) - s.started - s.breaks) / 1000);
   const delay = s.delay == null ? '' : ' · Последняя фраза после закрытия фрагмента — ' +
     s.delay.toFixed(1) + ' с';
   el('latency').hidden = false;
@@ -360,7 +361,7 @@ function timing(s) {
 }
 function status(s) {
   timing(s);
-  const caption = s.stopping ? 'Завершение' : 'Идёт запись';
+  const caption = s.stopping ? 'Завершение' : s.paused ? 'Пауза · звук не записывается' : 'Идёт запись';
   message(caption + ' · ' + s.info + ' · фрагментов в очереди: ' + s.pending);
 }
 function following() {
@@ -516,9 +517,35 @@ async function finish(s,refine) {
     bar.hidden=info.hidden=true;
   }
 }
+el('pause').onclick = () => {
+  const s = run;
+  if (!s || s.stopping || !s.session) return;
+  const paused = !s.paused;
+  if (paused) {
+    s.paused = performance.now();
+    // Keep an idle, paused session alive without sending silence.
+    s.keepalive = setInterval(() => {
+      s.queue = s.queue.then(async () => {
+        try { if (!s.stopping && s.paused) await collect(s); }
+        catch (e) { s.error=e.message; void stop(s); }
+      });
+    },30000);
+  } else {
+    clearInterval(s.keepalive);
+    s.breaks += performance.now() - s.paused;
+    s.paused = 0;
+  }
+  for (const {node} of s.nodes) node.port.postMessage({pause:paused});
+  for (const {stream} of s.streams)
+    stream.getAudioTracks().forEach(track => {track.enabled = !paused;});
+  el('pause').textContent = paused ? 'Продолжить' : 'Пауза';
+  status(s);
+};
 async function stop(s) {
   if (!s || s.stopping) return;
   s.stopping=true;
+  clearInterval(s.keepalive);
+  el('pause').hidden=true;
   s.finished=performance.now();
   clearTimeout(s.poll);
   el('stop').disabled=true;
@@ -607,6 +634,7 @@ el('form').onsubmit = async ev => {
   }
   const s=run={streams:[], nodes:[], queue:Promise.resolve(), pending:0, seq:0,info:''};
   s.sent=[];
+  s.breaks=0;
   el('latency').hidden=true;
   s.latest = new Map();
   s.drafts = {};
@@ -663,6 +691,8 @@ el('form').onsubmit = async ev => {
       stream.getTracks().forEach(t=>t.onended=()=>{s.warning='Источник отключён. Захват завершён.';void stop(s);});
     }
     el('stop').disabled=false;
+    el('pause').textContent='Пауза';
+    el('pause').hidden=false;
     s.started=performance.now();
     s.clockTimer=setInterval(()=>timing(s),500);
     status(s);
