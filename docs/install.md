@@ -26,7 +26,7 @@ setup includes the application wheel and uv. it downloads python 3.12 and
 the runtime dependencies, runs the environment check and adds a desktop shortcut.
 the application lives in `%LOCALAPPDATA%\Programs\Transcriber`. the installation
 log is `install.log` in that folder. the command line is still available at
-`env\Scripts\transcribe.exe` inside it. the first transcription downloads model
+`env-<version>\Scripts\transcribe.exe` inside it. the first transcription downloads model
 weights separately. no powershell install script is required.
 
 to build from a windows x64 checkout with python and the .NET Framework compiler:
@@ -57,10 +57,25 @@ to force the cpu build. linux arm64 uses CPU. apple silicon uses the native
 PyTorch build with MPS support. if macOS blocks an unsigned download, use the
 Homebrew installation in the readme.
 
-the command-line executable is `~/.local/share/transcriber/env/bin/transcribe`
+the command-line executable is `~/.local/share/transcriber/env-<version>/bin/transcribe`
 on linux (under `$XDG_DATA_HOME` if set) or
-`~/Library/Application Support/Transcriber/env/bin/transcribe` on macOS.
+`~/Library/Application Support/Transcriber/env-<version>/bin/transcribe` on macOS.
 you can remove the extracted archive folder after a successful installation.
+
+## updating
+
+finish any recordings and stop the local server. download the new desktop installer
+for your platform from the same project release page and run it again. each
+version uses its own environment. the installer checks it before updating the
+desktop shortcut. previous version directories remain available for rollback.
+to restore one, run its `transcribe --install-shortcut` with the full path above.
+running setup again for the same version repairs that environment in place.
+
+the homebrew command is `brew upgrade annie-bennie/transcriber/transcriber`.
+recreate its launcher with `transcribe --install-shortcut`. for docker, pull the
+new tag and run with the same model volume and output mount. for any method,
+keep using the same results directory. include hidden files when backing it up
+so the history, saved corrections and preferences travel with the transcripts.
 
 ## manual installation
 

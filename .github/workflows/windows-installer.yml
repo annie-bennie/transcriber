@@ -30,7 +30,8 @@ jobs:
           $setup = Start-Process -FilePath "$PWD/dist/Transcriber-Setup.exe" -ArgumentList '--test-install' -Wait -PassThru -WindowStyle Hidden
           Get-Content dist/test-install/install.log -Tail 30
           if ($setup.ExitCode) { exit $setup.ExitCode }
-          & .\dist\test-install\env\Scripts\transcribe.exe --check
+          $command = Get-Item .\dist\test-install\env-*\Scripts\transcribe.exe
+          & $command.FullName --check
       - uses: actions/upload-artifact@v4
         with:
           name: windows-setup
