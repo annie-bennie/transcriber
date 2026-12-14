@@ -152,7 +152,7 @@ class FileJob:
             return True
 
 
-def process(source, folder, options, emit, job):
+def process(source, folder, options, emit, job=None):
     layout = options["format"][0]
     if source.suffix == ".json":
         state = load_state(source)
@@ -178,16 +178,17 @@ def process(source, folder, options, emit, job):
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                               encoding="utf-8", errors="replace",
                               env={**os.environ, "PYTHONIOENCODING": "utf-8"}) as worker:
-            with job.lock:
-                job.worker = worker
-            emit({"cancel": job.token})
+            if job is not None:
+                with job.lock:
+                    job.worker = worker
+                emit({"cancel": job.token})
             for line in worker.stdout:
                 tail.append(line.strip())
                 event = progress(line.strip())
                 if event:
                     emit(event)
             code = worker.wait()
-            if job.cancelled:
+            if job is not None and job.cancelled:
                 return None
             if code:
                 raise RuntimeError("\n".join(tail))

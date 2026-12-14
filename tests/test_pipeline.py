@@ -860,6 +860,18 @@ check("independent source numbering", voices.match("shared", second, 4), 1)
 check("returning voice", voices.match("mic", first, 4), 1)
 check("long turn needs a stable match", voices.match("mic", np.array([0., 1., 0.]), 3), 3)
 
+with TemporaryDirectory() as output, patch("transcriber.browser.subprocess.Popen") as popen:
+    server = Mock(output=output)
+    session = LiveSession(server, {"device": ["cpu"], "refine": ["1"]})
+    session.timer = Mock()
+    session.record("mic", 500, bytes(16000))
+    (session.folder / "mic_lecture.txt").write_text("hello")
+    (session.folder / "mic.json").write_text('{"segments":[{"start":0,"text":"hello"}]}')
+    popen.return_value.__enter__.return_value.wait.return_value = 0
+    check("live refinement uses the file worker without a cancel token",
+          "hello" in session.refine().read_text(encoding="utf-8"), True)
+    session.close(server)
+
 with TemporaryDirectory() as output:
     server = Mock(output=output, busy=threading.Lock())
     checkpoint = Path(output) / "turbo.pt"
