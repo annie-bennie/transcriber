@@ -10,6 +10,7 @@ import time
 import wave
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
@@ -17,6 +18,7 @@ from pathlib import Path
 from .asr import Transcription, excessive_word_rate, make_backend
 from .compat import default_device, patch_torchaudio
 from .config import SAMPLE_RATE
+from .recovery import available, journal, recover
 from .storage import storage_warning
 from .ui_errors import describe_error
 
@@ -298,6 +300,22 @@ class RefinementProgress:
         return state
 
 
+def decode_audio(backend, language, auto, raw, preparing=None):
+    import numpy as np
+    audio = np.frombuffer(raw, dtype="<i2").astype("float32") / 32768
+    if np.max(np.abs(audio)) <= .0005:
+        return None
+    if preparing:
+        preparing.result()
+    if isinstance(backend, LiveCPUWhisper):
+        return backend.transcribe(audio, language)
+    if backend.device == "cpu":
+        import torch
+        torch.set_num_threads(min(4, torch.get_num_threads()))
+    return backend.transcribe(audio, language, word_timestamps=False,
+                              verbose=None, allow_cpu_retry=auto)
+
+
 class LiveSession:
     def __init__(self, server, options):
         self.language = options.get("language", ["ru"])[0]
@@ -311,6 +329,14 @@ class LiveSession:
         self.folder = Path(tempfile.mkdtemp(prefix="live-", dir=server.output))
         self.path = self.folder / "transcript.txt"
         self.path.touch()
+        self.journal = None
+        if options.get("recover") == ["1"]:
+            self.journal = ExitStack()
+            self.db = self.journal.enter_context(journal(self.folder, create=True))
+            profile = options.get("profile", ["auto"])[0]
+            with self.db:
+                self.db.execute("INSERT INTO settings VALUES (?,?,?)",
+                                (self.language, self.choice[0], profile))
         self.timer = None
         self.sequence = 0
         self.buffer = tempfile.TemporaryDirectory(prefix="live-buffer-")
@@ -392,7 +418,8 @@ class LiveSession:
         timer.start()
 
     def release_models(self):
-        self.timer.cancel()
+        if self.timer:
+            self.timer.cancel()
         self.decoder.shutdown(cancel_futures=True)
         self.pool.shutdown(cancel_futures=True)
         self.preparing = self.speakers = None
@@ -403,6 +430,10 @@ class LiveSession:
             torch.cuda.empty_cache()
 
     def close(self, server):
+        complete = self.journal is not None and not self.pending
+        if self.journal:
+            self.journal.close()
+            self.journal = None
         self.release_models()
         self.buffer.cleanup()
         server.live = None
@@ -410,21 +441,11 @@ class LiveSession:
             stream.close()
         if self.recording:
             self.recording.cleanup()
+        if complete:
+            (self.folder / ".queue.sqlite").unlink(missing_ok=True)
 
     def decode(self, raw):
-        import numpy as np
-        audio = np.frombuffer(raw, dtype="<i2").astype("float32") / 32768
-        if np.max(np.abs(audio)) <= .0005:
-            return None
-        if self.preparing:
-            self.preparing.result()
-        if self.optimized_cpu:
-            return self.backend.transcribe(audio, self.language)
-        if self.backend.device == "cpu":
-            import torch
-            torch.set_num_threads(min(4, torch.get_num_threads()))
-        return self.backend.transcribe(audio, self.language, word_timestamps=False,
-                                       verbose=None, allow_cpu_retry=self.auto)
+        return decode_audio(self.backend, self.language, self.auto, raw, self.preparing)
 
     def decode_file(self, path):
         return self.decode(path.read_bytes())
@@ -447,6 +468,10 @@ class LiveSession:
         path.write_bytes(raw)
         if self.recording:
             self.record(source, millis, raw)
+        if self.journal:
+            with self.db:
+                self.db.execute("INSERT INTO chunks VALUES (?,?,?,?,NULL)",
+                                (self.sequence, source, millis, raw))
         future = self.decoder.submit(self.decode_file, path)
         self.pending.append((source, millis, path, future))
         self.sequence += 1
@@ -475,16 +500,35 @@ class LiveSession:
                         self.warning = "Разметка голосов недоступна. Показываем источники."
                 with self.path.open("a", encoding="utf-8") as output:
                     print(line, file=output)
+            if self.journal:
+                with self.db:
+                    self.db.execute("UPDATE chunks SET audio=NULL, line=? WHERE seq=?",
+                                    (line, int(path.stem)))
             rows.append({"track": source, "line": line})
             self.pending.popleft()
             path.unlink()
         return rows
 
 
+def recover_session(folder):
+    # Never resume microphone capture or infer speaker identities across a crash.
+    backend = None
+
+    def decode(language, device, profile, track, ms, raw):
+        nonlocal backend
+        if backend is None:
+            choice = live_choice({"device": [device], "profile": [profile]})
+            backend = live_backend(*choice)
+        result = decode_audio(backend, language, device == "auto", raw)
+        return caption(track, ms, result.text) if result and result.text else ""
+
+    return recover(folder, decode)
+
+
 def handle_live(handler, action, options):
     server = handler.server
     session = server.live
-    if action in ("start", "prepare") and session:
+    if action in ("start", "prepare", "recover") and session:
         handler.send_error(409)
         return
     if action in ("preload", "unload"):
@@ -495,12 +539,25 @@ def handle_live(handler, action, options):
         handler.headers_for("application/json")
         handler.wfile.write(b"{}")
         return
-    if action not in ("start", "prepare") and (
+    if action not in ("start", "prepare", "recover", "unfinished") and (
             not session or options.get("session") != [session.token]):
         handler.send_error(404)
         return
     try:
-        if action == "prepare" and not session:
+        if action == "unfinished":
+            response = {"items": list(available(server.output))}
+        elif action == "recover":
+            identifier = options.get("id", [""])[0]
+            if identifier not in {item["id"] for item in available(server.output)}:
+                raise ValueError("Очередь недоступна. Обновите страницу.")
+            if server.preload:
+                server.preload.release(server)
+            report = recover_session(server.output / identifier)
+            link = server.route + secrets.token_urlsafe(20)
+            server.files[link] = report
+            response = {"txt": link, "text": report.read_text(encoding="utf-8"),
+                        "folder": str(report.parent)}
+        elif action == "prepare" and not session:
             choice = live_choice(options)
             idle = server.preload
             if idle and idle.matches(choice):
