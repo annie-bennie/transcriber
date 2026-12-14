@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from . import preferences
+from . import history, preferences
 from .config import MEDIA_EXTS
 from .render import write_output
 from .state import load_state, rebuild_derived, write_text_atomic
@@ -396,7 +396,10 @@ class Handler(BaseHTTPRequestHandler):
                 link = self.server.route + secrets.token_urlsafe(16)
                 self.server.files[link] = path
                 links[key] = link
-            self.emit({"result": report.read_text(encoding="utf-8"), **links})
+            kind = "youtube" if "youtube" in options else "file"
+            identifier = history.register(report, source.stem, kind, checkpoint)
+            self.emit({"result": report.read_text(encoding="utf-8"),
+                       "record": identifier, **links})
         except Exception as exc:
             self.emit(describe_error(exc))
         finally:
