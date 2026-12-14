@@ -38,6 +38,9 @@ function showResult(data) {
   }
   function render() {
     release();
+    const timed = data.segments.every(row => row.end != null) &&
+      data.segments.some((row,i) => (data.changes.phrases[i] ?? row.text).trim());
+    for (const link of field('exports').querySelectorAll('[data-timed]')) link.hidden = !timed;
     status.textContent = '';
     content = format();
     preview.textContent = content || 'Пока нет распознанных фраз.';

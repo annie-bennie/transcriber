@@ -968,6 +968,12 @@ with TemporaryDirectory() as output:
 
 from transcriber import exports, history, preferences
 
+subtitle_rows = [{"speaker": "Анна", "start": 3599.9999, "end": 3602.035,
+                  "text": "Привет!"}]
+check("subtitle timing rolls over to the next hour",
+      exports.srt("", subtitle_rows).decode(),
+      "1\n01:00:00,000 --> 01:00:02,035\nАнна: Привет!\n")
+
 with TemporaryDirectory() as output:
     root = Path(output)
     folder = root / "live-123"

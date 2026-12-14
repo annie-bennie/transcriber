@@ -75,7 +75,32 @@ def docx(title, rows):
     return buffer.getvalue()
 
 
+def subtitle_time(ms, separator=","):
+    seconds, fraction = divmod(ms, 1000)
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:02}:{minutes:02}:{seconds:02}{separator}{fraction:03}"
+
+
+def cues(rows):
+    if not rows or any(row["end"] is None for row in rows):
+        raise ValueError("This recording has no complete subtitle timings")
+    for row in sorted(rows, key=lambda row: row["start"]):
+        start = round(row["start"] * 1000)
+        end = max(start + 1, round(row["end"] * 1000))
+        speaker = " ".join(row["speaker"].split())
+        text = f'{speaker}: {row["text"]}' if speaker else row["text"]
+        yield start, end, escape(text)
+
+
+def srt(title, rows):
+    blocks = [f"{i}\n{subtitle_time(start)} --> {subtitle_time(end)}\n{text}\n"
+              for i, (start, end, text) in enumerate(cues(rows), 1)]
+    return "\n".join(blocks).encode("utf-8")
+
+
 FORMATS = {"md": ("text/markdown; charset=utf-8", markdown),
+           "srt": ("application/x-subrip; charset=utf-8", srt),
            "docx": (DOCX + ".document", docx)}
 
 
