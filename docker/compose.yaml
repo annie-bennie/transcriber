@@ -8,8 +8,7 @@
 
 services:
   transcriber: &transcriber
-    image: transcriber:cpu
-    build: { context: .., dockerfile: docker/Dockerfile }
+    image: ghcr.io/annie-bennie/transcriber:0.9.1
     working_dir: /in
     volumes:
       # read-only: the pipeline has no reason to change a recording
@@ -19,8 +18,7 @@ services:
 
   transcriber-gpu:
     <<: *transcriber
-    image: transcriber:gpu
-    build: { context: .., dockerfile: docker/Dockerfile, args: { TORCH: cu128 } }
+    image: ghcr.io/annie-bennie/transcriber:0.9.1-cuda
     gpus: all
 
 volumes:

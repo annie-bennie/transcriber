@@ -7,6 +7,20 @@ the recording stays on your machine. the first run downloads the models.
 
 ## first transcript
 
+**docker (linux containers)**
+
+from a folder where you want to keep the results, in powershell, bash or zsh:
+
+```sh
+mkdir transcripts
+docker run --rm -p 127.0.0.1:8765:8765 -v transcriber-models:/models -v "${PWD}/transcripts:/out" ghcr.io/annie-bennie/transcriber:0.9.1 --ui
+```
+
+open the full link printed in the terminal. docker picks the cpu image for amd64
+or arm64. for nvidia on amd64, add `--gpus all` after `--rm` and use
+`0.9.1-cuda`. no python install or source checkout needed.
+[docker details and command-line examples](docs/install.md#docker-instead)
+
 **macos (apple silicon, homebrew)**
 
 ```sh
