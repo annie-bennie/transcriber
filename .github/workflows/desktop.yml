@@ -1,0 +1,53 @@
+name: Unix desktop installers
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, target: linux-amd64}
+          - {runner: ubuntu-24.04-arm, target: linux-arm64}
+          - {runner: macos-15, target: macos-arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip wheel . --no-deps -w dist
+      - run: python desktop/build.py dist "$TARGET"
+      - name: Test the actual archive with a clean user directory
+        run: |
+          cd "$RUNNER_TEMP"
+          export HOME="$RUNNER_TEMP/Test Home"
+          unset XDG_DATA_HOME
+          mkdir -p "$HOME"
+          tar xzf "$GITHUB_WORKSPACE/dist/Transcriber-$TARGET.tar.gz"
+          cd "Transcriber-$TARGET"
+          if [[ "$TARGET" == macos-* ]]; then
+            ./Install.command
+            test -x "$HOME/Applications/Transcriber.app/Contents/MacOS/transcriber"
+          else
+            ./install.sh
+            test -f "$HOME/.local/share/applications/transcriber-browser.desktop"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.target }}
+          path: dist/Transcriber-*.tar.gz
+          if-no-files-found: error
