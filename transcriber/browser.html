@@ -34,6 +34,8 @@ nav{margin:16px 0}
 #setup{margin-bottom:18px;padding:12px 16px;background:#e6eeed;border-radius:12px}
 #setup summary{font-weight:600;cursor:pointer;color:#08695f}
 #setup p{margin:8px 0}
+#modelList div{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0}
+#modelList button{font-size:14px;padding:6px 12px}
 #search{width:100%;margin:12px 0;border:1px solid #9cafb3}
 #records button{width:100%;display:flex;gap:8px;align-items:center;justify-content:space-between;text-align:left;background:none;color:#08695f;border-top:1px solid #d5dfdf;border-radius:0;padding:14px 0;overflow-wrap:anywhere}
 #records button:hover{text-decoration:underline}
@@ -61,6 +63,9 @@ nav{margin:16px 0}
 <small>Для файла выберите язык и нажмите «Распознать». Текст появится ниже и останется в «Моих записях». Для живой встречи перейдите по ссылке выше.</small>
 <p id="hardware" role="status"></p>
 <div id="modelList"></div>
+<small id="modelStatus" role="status"></small>
+<progress id="gettingModel" hidden aria-label="Подготовка модели"></progress>
+<details hidden id="modelError"><summary>Технические подробности</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>
 <small id="space"></small>
 <small>Проверка ищет файлы моделей для записей на диске. В режиме живого распознавания на CPU может понадобиться отдельная модель.</small>
 <button id="checkSetup" type="button">Проверить ещё раз</button>
@@ -156,7 +161,39 @@ nav{margin:16px 0}
 const el = id => document.getElementById(id);
 const modelNames = {speech:'Распознавание речи · Whisper turbo', speakers:'Разделение спикеров',
                     emotion:'Анализ эмоций · подробный формат'};
+let preparingModels = false;
+async function prepareModel(key) {
+  if (preparingModels || batch || el('settings').disabled) return;
+  preparingModels = true;
+  const label = el('modelStatus');
+  el('settings').disabled = el('quit').disabled = el('checkSetup').disabled = true;
+  el('modelError').hidden = true;
+  el('gettingModel').hidden = false;
+  el('modelList').querySelectorAll('button').forEach(button => button.disabled = true);
+  const started = Date.now();
+  const tick = () => { label.textContent = 'Подготовка · '+modelNames[key]+' · '+Math.floor((Date.now()-started)/1000)+' с'; };
+  tick();
+  const timer = setInterval(tick,1000);
+  try {
+    const response = await fetch('prepare/'+key,{method:'POST'});
+    if (response.status === 409) { label.textContent = 'Дождитесь окончания обработки записи.'; return; }
+    const result = await response.json();
+    label.textContent = result.error || 'Готово · '+modelNames[key];
+    if (result.diagnostic) {
+      el('modelError').querySelector('pre').textContent = result.diagnostic;
+      el('modelError').hidden = false;
+    }
+  } catch { label.textContent = 'Связь прервалась. Проверьте модели ещё раз.'; }
+  finally {
+    clearInterval(timer);
+    preparingModels = false;
+    el('gettingModel').hidden = true;
+    el('settings').disabled = el('quit').disabled = false;
+    await checkSetup();
+  }
+}
 async function checkSetup() {
+  if (preparingModels) return;
   el('checkSetup').disabled = true;
   el('hardware').textContent = 'Проверяем устройство и модели…';
   el('modelList').replaceChildren();
@@ -168,6 +205,12 @@ async function checkSetup() {
     for (const [key,ready] of Object.entries(data.models)) {
       const line = document.createElement('div');
       line.textContent = modelNames[key] + (ready ? ' · файлы найдены' : ' · потребуется загрузка');
+      if (!ready || key === 'speech') {
+        const button = document.createElement('button');
+        button.textContent = ready ? 'Проверить и восстановить' : 'Скачать';
+        button.onclick = () => prepareModel(key);
+        line.append(button);
+      }
       el('modelList').append(line);
     }
     const size = value => value == null ? 'неизвестно' : value.toFixed(1)+' ГиБ';
