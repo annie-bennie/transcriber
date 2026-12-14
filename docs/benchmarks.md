@@ -28,6 +28,23 @@ use `--profile fast` for base. keep a reference transcript for quality compariso
 - `peak_queue` counts outstanding final chunks. `drain_ms` covers the time from
   playback ending to the completed stop, including the last partial chunk.
 
+## long live queues
+
+use a local mono 16 kHz PCM16 WAV. the command below loops the file until each
+source has supplied two hours of audio. omit `--dual` for one source.
+
+```sh
+python tools/stress_live.py sample.wav --seconds 7200 --dual
+```
+
+this exercises the live decoder, ordered writes and the recovery journal with
+bursts of up to 16 chunks. it checks the saved caption count and queue cleanup.
+the temporary transcript is removed at the end. every ten audio minutes it
+reports elapsed wall time, process memory and, for CUDA, allocated tensor memory.
+it does not simulate two hours of wall time, browser permissions, preview
+requests, or the accuracy of speaker labels. use the browser benchmark for
+latency and the separate speaker benchmarks below for quality.
+
 ## file and speaker benchmarks
 
 `tools/benchmark.py` runs the pipeline against public datasets. install the extras first:
