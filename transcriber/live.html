@@ -53,6 +53,7 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <div id="levels"></div>
 <small>Пока идёт распознавание, фрагменты звука временно хранятся на диске.</small>
 <small id="warning"></small>
+<small id="storage" role="alert"></small>
 <details hidden id="diagnostic"><summary>Технические подробности</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>
 <div id="transcript" tabindex="0" role="region" aria-label="Текст разговора">
 <article id="lines"></article>
@@ -269,7 +270,8 @@ function previewNext(s) {
   });
 }
 async function collect(s) {
-  const {rows,warning} = await request('results',{session:s.session});
+  const {rows,warning,storage} = await request('results',{session:s.session});
+  el('storage').textContent = storage || '';
   if (warning) el('warning').textContent = warning;
   const follow = following();
   for (const {track,line} of rows) {
@@ -497,6 +499,7 @@ el('form').onsubmit = async ev => {
       dual:Number(source==='both'),
       profile:el('profile').value,voices:Number(el('voices').checked),refine:Number(el('refine').checked)});
     s.session=data.session;
+    el('storage').textContent=data.storage || '';
     s.cpu=data.device === 'cpu';
     s.info=data.device.toUpperCase()+' · '+data.model+' · '+data.engine;
     el('folder').textContent=data.folder;

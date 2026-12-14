@@ -770,6 +770,19 @@ with patch("huggingface_hub.scan_cache_dir", side_effect=PermissionError()):
 
 from transcriber.browser import progress, youtube_video
 from transcriber.ui_errors import describe_error
+from transcriber.storage import storage_warning
+
+with patch("transcriber.storage.shutil.disk_usage", return_value=Mock(free=2**30)):
+    check("room for an upload", storage_warning(".", 1), "")
+    check("low space after upload", "512" in storage_warning(".", 2**30 - 1), True)
+    try:
+        storage_warning(".", 2**30 + 1)
+    except ValueError as error:
+        check("too large to stage", "временных" in str(error), True)
+    else:
+        raise AssertionError("oversized upload accepted")
+with patch("transcriber.storage.shutil.disk_usage", side_effect=[Mock(free=2**30), Mock(free=1)]):
+    check("separate output volume", "результатов" in storage_warning("."), True)
 
 oom = describe_error(RuntimeError("CUDA out of memory"))
 check("GPU error offers CPU fallback", "CPU" in oom["error"], True)
