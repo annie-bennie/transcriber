@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -220,7 +221,30 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path == self.server.route + "current":
+        if self.path == self.server.route + "history":
+            try:
+                items = [info for info, _, _ in history.entries(self.server.output)]
+            except (OSError, sqlite3.Error, ValueError):
+                self.send_error(503)
+                return
+            self.headers_for("application/json")
+            self.wfile.write(json.dumps(items).encode())
+        elif self.path.startswith(self.server.route + "record/"):
+            identifier = self.path.rsplit("/", 1)[-1]
+            try:
+                info, report, state = next(history.entries(self.server.output, identifier))
+                info["text"] = report.read_text(encoding="utf-8")
+            except (StopIteration, OSError, sqlite3.Error, ValueError):
+                self.send_error(404)
+                return
+            for key, path in (("txt", report), ("json", state)):
+                if path:
+                    link = self.server.route + identifier + "-" + key
+                    self.server.files[link] = path
+                    info[key] = link
+            self.headers_for("application/json")
+            self.wfile.write(json.dumps(info).encode())
+        elif self.path == self.server.route + "current":
             job = self.server.job
             if not job:
                 self.send_response(204)
