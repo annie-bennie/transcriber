@@ -69,6 +69,10 @@ def verify(folder):
             page.locator("#records button").click()
             page.locator("#past").wait_for()
             assert page.inner_text("#pastText").strip() == "A: Привет."
+            page.select_option("#pastMode", "plain")
+            assert page.inner_text("#pastText") == "Привет."
+            page.select_option("#pastMode", "timed")
+            assert page.inner_text("#pastText") == "[00:00:00] A: Привет."
             page.locator("#closePast").click()
             page.locator("a[href=live]").click()
             # A silent virtual microphone exercises worklet capture without model downloads.

@@ -39,7 +39,7 @@ Repository = "https://github.com/annie-bennie/transcriber"
 packages = ["transcriber", "transcriber._workers"]
 
 [tool.setuptools.package-data]
-transcriber = ["browser.html", "live.html", "capture.js", "preferences.js"]
+transcriber = ["browser.html", "live.html", "capture.js", "preferences.js", "results.js"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}

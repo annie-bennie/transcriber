@@ -125,6 +125,8 @@ directory. search by name and open a transcript without loading any models.
 the local `.transcriber.sqlite` index stores metadata and relative filenames.
 older recordings and CLI results are not scanned. open an existing JSON in
 the file picker to add a copy to the list.
+open a result to switch between the original, speaker paragraphs, plain text
+and timestamped lines. copy or download the selected view without rerunning recognition.
 
 ### live transcription (experimental)
 
