@@ -416,7 +416,7 @@ function previewNext(s) {
   });
 }
 async function collect(s) {
-  const {rows,warning,storage} = await request('results',{session:s.session});
+  const {rows,warning,storage} = await request('results',{session:s.session,follow:1});
   el('storage').textContent = storage || '';
   if (warning) el('warning').textContent = warning;
   const follow = following();
@@ -441,7 +441,7 @@ function pollResults(s) {
       s.poll = null;
       pollResults(s);
     });
-  }, s.cpu ? 300 : 100);
+  }, s.cpu ? 90 : 20);
 }
 function enqueue(s, track, data) {
   if (s.error || !s.session) return;
@@ -486,7 +486,7 @@ async function finish(s,refine) {
         info.textContent='Обработано фрагментов '+done+' из '+total;
         if (done && elapsed>=3)
           info.textContent+=' · осталось примерно '+clock(Math.round(elapsed*s.pending/done));
-        if (s.pending) await new Promise(resolve => setTimeout(resolve,200));
+        if (s.pending) await new Promise(resolve => setTimeout(resolve,20));
       }
     } catch(e) { s.error=e.message; }
     if (refine && !s.error) {

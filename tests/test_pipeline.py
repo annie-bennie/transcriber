@@ -44,7 +44,13 @@ from transcriber.compat import from_pretrained
 from transcriber.config import LOUDNESS_NOTABLE_DB, PITCH_NOTABLE_SEMITONES, SILENCE_FLOOR_DB
 from transcriber.diarizen import interpreter
 from transcriber.emotion import DEVIATION_GUIDE, EMOTION_DIMENSION_GUIDE, EMOTION_DIMENSIONS
-from transcriber.live import LivePreload, LiveSession, RefinementProgress, Voices
+from transcriber.live import (
+    LiveCPUWhisper,
+    LivePreload,
+    LiveSession,
+    RefinementProgress,
+    Voices,
+)
 from transcriber.logging import software_versions
 from transcriber.network import hub_reachable, prefer_local_models
 from transcriber.render import render_lecture, transcript_path
@@ -1071,6 +1077,12 @@ with TemporaryDirectory() as output:
     check("saved prefix appears once", restored.count("first"), 1)
     check("tail follows capture order", restored.endswith("second\nthird\n"), True)
     check("successful recovery removes audio queue", list(available(Path(output))), [])
+
+with patch("psutil.cpu_count", return_value=8), patch("os.cpu_count", return_value=16):
+    check("single source uses SMT with headroom", LiveCPUWhisper("turbo").threads, 12)
+    check("dual source keeps per-worker budget", LiveCPUWhisper("turbo", True).threads, 4)
+with patch("psutil.cpu_count", return_value=4), patch("os.cpu_count", return_value=8):
+    check("small CPU keeps physical core budget", LiveCPUWhisper("turbo").threads, 4)
 
 with TemporaryDirectory() as output:
     with (
