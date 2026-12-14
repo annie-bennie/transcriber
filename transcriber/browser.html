@@ -24,6 +24,7 @@ select,input,button,.primary{font:inherit;border-radius:9px;padding:10px}
 select,#code{display:block;width:100%;background:white;border:1px solid #9cafb3;color:inherit;margin-top:6px;font-weight:400}
 button,.primary{border:0;background:#08695f;color:white;font-weight:600;padding:11px 22px;cursor:pointer;text-decoration:none}
 button:hover,.primary:hover{background:#054d47}
+#saveDefaults{padding:0;background:transparent;color:#08695f;text-decoration:underline;font-size:14px}
 :disabled{opacity:.68}
 h2{font-size:20px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 progress{width:100%;accent-color:#08695f}
@@ -59,6 +60,8 @@ nav{margin:16px 0}
 <option value="detailed">Подробно, по репликам</option>
 </select></label>
 <div class="row"><button id="start">Распознать</button><small id="hint">При первом запуске потребуется скачать модели.</small></div>
+<button id="saveDefaults" type="button">Запомнить язык, устройство и формат</button>
+<small id="savedDefaults" role="status"></small>
 </fieldset>
 </form>
 <section id="panel" hidden>
@@ -80,6 +83,7 @@ nav{margin:16px 0}
 </section>
 <button id="quit" type="button">Завершить программу</button>
 </main>
+<script src="preferences.js?files"></script>
 <script>
 const el = id => document.getElementById(id);
 if (location.protocol === 'file:') {
@@ -97,6 +101,7 @@ function configure() {
   const saved = name.toLowerCase().endsWith('.json');
   el('filename').textContent = name || 'Выберите файл или перетащите его сюда';
   device.disabled = lang.disabled = saved;
+  el('saveDefaults').hidden = saved;
   el('other').hidden = el('code').disabled = saved || !!lang.value;
   el('code').required = !el('other').hidden;
   el('start').textContent = saved ? 'Получить текст' : 'Распознать';
