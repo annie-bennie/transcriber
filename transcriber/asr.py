@@ -148,6 +148,8 @@ class WhisperBackend:
         result = model.transcribe(audio, **options)
         duration = len(audio) / SAMPLE_RATE
         reason = excessive_word_rate(result, duration)
+        if not reason and device == "mps" and allow_cpu_retry and duration <= 30:
+            reason = suspect_mps_clip(result, duration)
         if reason and allow_cpu_retry and device != "cpu":
             log(f"  {reason}; retrying recognition on cpu")
             model.to("cpu")
@@ -170,6 +172,20 @@ class WhisperBackend:
         ]
         return Transcription(split_long_segments(segments),
                              (result.get("text") or "").strip(), device)
+
+
+def suspect_mps_clip(result, duration):
+    """Catch short MPS decoding failures below the general runaway threshold."""
+    from .speakers import has_mixed_script_word
+
+    text = result.get("text") or ""
+    words = [w["word"] for seg in result["segments"] for w in seg.get("words", ())]
+    count = max(len(text.split()), len(words))
+    if count >= 20 and count > 8 * duration:
+        return f"implausible recognition: {count} words in {duration:.2f} seconds"
+    if has_mixed_script_word(text) or has_mixed_script_word("".join(words)):
+        return "mixed scripts within a word on MPS"
+    return None
 
 
 def excessive_word_rate(result, duration):

@@ -268,7 +268,7 @@ def _normalize_for_match(text: str) -> str:
 
 
 def _script_of(char: str) -> str:
-    code = ord(char.lower())
+    code = ord(char)
     if 0x0400 <= code <= 0x04FF:
         return "cyrillic"
     if code < 0x0250:
