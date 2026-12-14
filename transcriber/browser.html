@@ -69,6 +69,8 @@ nav{margin:16px 0}
 <small id="space"></small>
 <small>Проверка ищет файлы моделей для записей на диске. В режиме живого распознавания на CPU может понадобиться отдельная модель.</small>
 <button id="checkSetup" type="button">Проверить ещё раз</button>
+<button id="updates" type="button" disabled>Проверить обновления на GitHub</button>
+<p id="updateStatus" role="status"></p>
 </details>
 <form id="form">
 <fieldset id="settings">
@@ -162,6 +164,37 @@ const el = id => document.getElementById(id);
 const modelNames = {speech:'Распознавание речи · Whisper turbo', speakers:'Разделение спикеров',
                     emotion:'Анализ эмоций · подробный формат'};
 let preparingModels = false;
+let installedVersion;
+const updates = el('updates');
+updates.onclick = async () => {
+  const status = el('updateStatus');
+  updates.disabled = true;
+  status.textContent = 'Проверяем последнюю версию…';
+  try {
+    const response = await fetch('https://api.github.com/repos/annie-bennie/transcriber/releases/latest', {
+      credentials:'omit', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(12000)
+    });
+    if (!response.ok) throw Error();
+    const release = await response.json();
+    if (!/^v\d+\.\d+\.\d+$/.test(release.tag_name) || release.draft || release.prerelease) throw Error();
+    const current = installedVersion.split('.').map(Number);
+    const latest = release.tag_name.slice(1).split('.').map(Number);
+    const diff = latest.findIndex((v,i) => v !== current[i]);
+    if (diff === -1 || latest[diff] < current[diff]) {
+      status.textContent = 'Более новых стабильных версий нет.';
+    } else {
+      const link = document.createElement('a');
+      link.href = 'https://github.com/annie-bennie/transcriber/releases/tag/' + release.tag_name;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Открыть выпуск ' + release.tag_name;
+      status.textContent = 'Доступно обновление. ';
+      status.append(link);
+    }
+  } catch {
+    status.textContent = 'Не удалось проверить версию. Проверьте доступ к GitHub или повторите позже.';
+  } finally { updates.disabled = false; }
+};
 async function prepareModel(key) {
   if (preparingModels || batch || el('settings').disabled) return;
   preparingModels = true;
@@ -201,6 +234,8 @@ async function checkSetup() {
   try {
     const data = await (await fetch('setup')).json();
     if (data.error) throw Error();
+    installedVersion = data.version;
+    updates.disabled = !/^\d+\.\d+\.\d+$/.test(installedVersion);
     el('hardware').textContent = 'Transcriber ' + data.version + ' · В режиме «Авто» — ' + data.device;
     for (const [key,ready] of Object.entries(data.models)) {
       const line = document.createElement('div');
