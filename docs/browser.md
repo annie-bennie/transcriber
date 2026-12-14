@@ -117,6 +117,9 @@ processing. both exclude the time spent collecting audio inside a chunk.
 **Пауза** finishes the current fragment and disables the audio tracks while
 keeping the browser's sharing session open. pending fragments can still add
 text. **Продолжить** resumes capture. paused time is excluded from timestamps.
+if another microphone is available, choose it during the pause. the app keeps
+the current microphone until it obtains access to the replacement. the meeting
+audio source stays connected.
 during continuous speech, the app sends
 up to 8 seconds of audio at a time on cuda and 12 seconds elsewhere. turn off
 previews to reduce the load on slower devices. microphone and meeting audio
