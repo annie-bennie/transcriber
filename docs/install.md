@@ -92,23 +92,42 @@ python transcribe.py "lecture.mp4" --language ru --no-diarize --no-emotion
 
 ## docker instead
 
-one image with everything the pipeline needs — whisper, diarizen and the emotion scales in a
-single environment, and a static ffmpeg. from the repository root:
+docker downloads the image on the first run. use linux containers. there is no need to
+install python, ffmpeg or the project itself on the host.
 
-```bash
-docker build -f docker/Dockerfile -t transcriber:cpu .
-docker build -f docker/Dockerfile -t transcriber:gpu --build-arg TORCH=cu128 .
+| tag at `ghcr.io/annie-bennie/transcriber` | runs on |
+|---|---|
+| `0.9.1` (rolling tags `latest`, `cpu`) | amd64 and arm64, including apple silicon, on cpu |
+| `0.9.1-cuda` (rolling tag `cuda`) | amd64 with an nvidia gpu |
+
+the 0.9.1 download is about 467 MB on arm64, 659 MB on amd64 or 4.41 GB with cuda,
+before model weights. allow more space on disk for the unpacked image.
+for the apple gpu use the native homebrew install. the container runs linux.
+for the browser, create a writable `transcripts` folder once, then run one of these
+commands in powershell, bash or zsh:
+
+```sh
+docker run --rm -p 127.0.0.1:8765:8765 -v transcriber-models:/models -v "${PWD}/transcripts:/out" ghcr.io/annie-bennie/transcriber:0.9.1 --ui
+docker run --rm --gpus all -p 127.0.0.1:8765:8765 -v transcriber-models:/models -v "${PWD}/transcripts:/out" ghcr.io/annie-bennie/transcriber:0.9.1-cuda --ui
 ```
 
-| image | size | build | two-minute recording | an hour |
-|---|---:|---:|---:|---:|
-| `transcriber:cpu` | 2.5 GB | ~3 min | 5.4 min | not measured |
-| `transcriber:gpu` | 12.3 GB | ~13 min | 38 s | 5.3 min |
+open the full link from the terminal, including the access token. keep the port bound to
+`127.0.0.1` and the link private. the browser handles microphone and shared audio access.
+results stay in `transcripts` after the container stops. on linux the container user
+(uid 1000) needs write access to that folder.
 
-measured on the machine described in the readme, with the models already downloaded. the gpu
-image also runs on a machine without a card, as slowly as the cpu one.
+for the command line, run this beside `meeting.mp4` with the same results folder:
 
-run it through compose, naming the folder with the recordings and the folder for results:
+```sh
+docker run --rm -v "${PWD}:/in:ro" -v "${PWD}/transcripts:/out" -v transcriber-models:/models ghcr.io/annie-bennie/transcriber:0.9.1 "meeting.mp4" --language ru
+```
+
+the input mount is read-only. the first transcription downloads about 2.5 GB of
+weights to the shared `transcriber-models` volume. no hugging face token needed.
+once the models you use are cached, add `--network none` after `--rm` for local
+files on the command line. the browser needs the port and youtube needs the network.
+
+from a checkout you can also run it through compose, naming the folder with the recordings and the folder for results:
 
 ```bash
 INPUT_DIR=/path/to/recordings OUTPUT_DIR=/path/to/results \
@@ -116,24 +135,17 @@ INPUT_DIR=/path/to/recordings OUTPUT_DIR=/path/to/results \
 ```
 
 `transcriber-gpu` instead of `transcriber` uses the card. in powershell, set the two folders
-first with `$env:INPUT_DIR="C:\recordings"` and `$env:OUTPUT_DIR="C:\results"`. plain docker
-does the same:
+first with `$env:INPUT_DIR="C:\recordings"` and `$env:OUTPUT_DIR="C:\results"`.
 
-```bash
-docker run --rm --gpus all \
-  -v /path/to/recordings:/in:ro -v /path/to/results:/out \
-  -v transcriber-models:/models \
-  transcriber:gpu "meeting.mp4" --language ru
+to build your own images from the repository root:
+
+```sh
+docker build -f docker/Dockerfile -t transcriber:cpu .
+docker build -f docker/Dockerfile -t transcriber:gpu --build-arg TORCH=cu128 .
 ```
 
-what to know about it:
+use `transcriber:cpu` or `transcriber:gpu` in place of the registry image in `docker run`.
 
-- **the recordings folder is read-only** inside the container, and results go to the second
-  folder. both are required: a default would be a folder inside this repository.
-- **the first run needs the network, and nothing else** — no hugging face token. 2.5 GB of
-  weights go into the `transcriber-models` volume.
-- **after that, no network at all.** checked with `--network none` on both images: the
-  pipeline sees that the hub is unreachable and reads the cache straight away.
 - **diarizen is the only speaker engine in the image.** one environment means diarizen's own
   fork of pyannote 3.1.1, so the pyannote 4 pipelines are not there, and neither is plda. on an
   hour of dialogue scored against hand-corrected labels, plda changed nothing — 27 of 28 lines
