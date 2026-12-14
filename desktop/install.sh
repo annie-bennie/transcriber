@@ -13,7 +13,14 @@ case "$(uname -s)" in
 esac
 mkdir -p "$root"
 export UV_PYTHON_INSTALL_DIR="$root/python" UV_NO_CONFIG=1
-env="$root/env"
+set -- "${1:-}" "$bundle"/transcriber-*.whl
+wheel=$2
+version=${wheel##*/transcriber-}
+version=${version%%-*}
+case "$version" in
+    ""|*[!0-9.]*) echo "Unexpected release filename" >&2; exit 2 ;;
+esac
+env="$root/env-$version"
 py="$env/bin/python"
 uv="$bundle/uv"
 echo "1/4  Preparing Python $python in $root"
@@ -33,7 +40,7 @@ else
     "$uv" pip install --python "$py" torch==2.8.0 torchaudio==2.8.0
 fi
 echo "3/4  Installing Transcriber"
-"$uv" pip install --python "$py" --reinstall-package transcriber "$bundle"/transcriber-*.whl
+"$uv" pip install --python "$py" --reinstall-package transcriber "$wheel"
 echo "4/4  Checking the installation"
 "$env/bin/transcribe" --check
 "$env/bin/transcribe" --install-shortcut

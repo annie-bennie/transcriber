@@ -13,6 +13,7 @@ sealed class Setup : Form {
     static readonly Assembly Bundle = Assembly.GetExecutingAssembly();
     static readonly string Wheel = Bundle.GetManifestResourceNames().Single(s => s.EndsWith(".whl"));
     static readonly string Version = Wheel.Split('-')[1];
+    static readonly string EnvironmentDir = "env-" + Version;
     static readonly string Home = Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "Programs", "Transcriber");
     readonly Button install = new Button { Text = "Установить", Width = 190, Height = 40 };
@@ -44,9 +45,13 @@ sealed class Setup : Form {
         status.Text = Nvidia() ? "Обнаружена NVIDIA. Будет установлена версия CUDA." :
                                 "Будет установлена версия для CPU.";
         FormClosing += (s,e) => { if (running) e.Cancel = true; };
+        if (Directory.Exists(Home) && Directory.GetDirectories(Home, "env*").Length > 0) {
+            install.Text = "Обновить";
+            status.Text = "Обновление сохранит ваши записи, настройки и скачанные модели.";
+        }
         install.Click += (s,e) => {
             if (ready) {
-                Process.Start(new ProcessStartInfo(Path.Combine(Home, "env", "Scripts", "pythonw.exe"),
+                Process.Start(new ProcessStartInfo(Path.Combine(Home, EnvironmentDir, "Scripts", "pythonw.exe"),
                     "-I -m transcriber.launcher") { WorkingDirectory = Home });
                 Close();
                 return;
@@ -116,9 +121,9 @@ sealed class Setup : Form {
             using (var data = Bundle.GetManifestResourceStream(name))
             using (var file = File.Create(Path.Combine(root, name))) data.CopyTo(file);
         progress(0, "1 из 5 · Подготовка Python 3.12");
-        if (!File.Exists(Path.Combine(root, "env", "Scripts", "python.exe")))
-            Run(root, "uv.exe", "venv --managed-python --python 3.12 env");
-        string py = @"env\Scripts\python.exe";
+        if (!File.Exists(Path.Combine(root, EnvironmentDir, "Scripts", "python.exe")))
+            Run(root, "uv.exe", "venv --managed-python --python 3.12 " + EnvironmentDir);
+        string py = Path.Combine(EnvironmentDir, "Scripts", "python.exe");
         string pip = "pip install --python " + py + " ";
         string variant = useCpu ? "cpu" : "cu128";
         progress(1, "2 из 5 · Загрузка PyTorch " + variant + ". Это самый долгий этап.");
@@ -127,9 +132,10 @@ sealed class Setup : Form {
         progress(2, "3 из 5 · Установка Transcriber и библиотек");
         Run(root, "uv.exe", pip + "--reinstall-package transcriber " + Quote(Wheel));
         progress(3, "4 из 5 · Проверка окружения");
-        Run(root, @"env\Scripts\transcribe.exe", "--check");
+        string command = Path.Combine(EnvironmentDir, "Scripts", "transcribe.exe");
+        Run(root, command, "--check");
         progress(4, "5 из 5 · Создание ярлыка");
-        if (shortcut) Run(root, @"env\Scripts\transcribe.exe", "--install-shortcut");
+        if (shortcut) Run(root, command, "--install-shortcut");
         progress(5, "Готово");
     }
 
