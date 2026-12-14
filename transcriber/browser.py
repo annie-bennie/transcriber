@@ -260,7 +260,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(output_dir=None):
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    # Docker forwards a host loopback port to the container's network interface.
+    container = bool(os.environ.get("TRANSCRIBER_IMAGE_VARIANT"))
+    bind = ("0.0.0.0", 8765) if container else ("127.0.0.1", 0)
+    with ThreadingHTTPServer(bind, Handler) as server:
         server.output = Path(output_dir or Path.home() / "Transcripts").resolve()
         server.output.mkdir(parents=True, exist_ok=True)
         server.busy = threading.Lock()
@@ -271,7 +274,8 @@ def serve(output_dir=None):
         server.origin = f"http://127.0.0.1:{server.server_port}"
         address = server.origin + server.route
         print(f"open {address} in your browser. press Ctrl+C to stop.", flush=True)
-        webbrowser.open(address)
+        if not container:
+            webbrowser.open(address)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

@@ -2,8 +2,12 @@
 # is where recordings and their transcripts tend to sit. nothing goes in unless named here.
 *
 !transcribe.py
-!transcriber/
+!transcriber/*.py
+!transcriber/*.html
+!transcriber/*.js
+!transcriber/_workers/*.py
 !tools/diarize_diarizen.py
 !requirements.txt
-!docker/
+!docker/entrypoint.sh
+!docker/smoke.py
 **/__pycache__
