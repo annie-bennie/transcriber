@@ -8,8 +8,11 @@ the package is found relative to this file. an absolute path here once meant tha
 project moved the tests kept checking a copy at the old address and passed quietly.
 """
 import hashlib
+import io
 import sys
 import threading
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, call, patch
@@ -998,6 +1001,11 @@ with TemporaryDirectory() as output:
     check("original still intact", report.read_text(encoding="utf-8"), text)
     md = exports.export(root, key, "md")[2].decode()
     check("markdown uses edits", md, "# Meeting\n\n**Ann:** Hello!\n")
+    document = exports.export(root, key, "docx")[2]
+    with zipfile.ZipFile(io.BytesIO(document)) as archive:
+        parts = {name: ET.fromstring(archive.read(name)) for name in archive.namelist()}
+        check("Word uses corrections", "".join(parts["word/document.xml"].itertext()),
+              "MeetingAnn: Hello!")
     report.write_text(text + text, encoding="utf-8")
     edits["version"] = 1
     check("new source rejects old changes", history.save_corrections(root, key, edits), None)
