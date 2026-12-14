@@ -90,6 +90,13 @@ def verify(folder):
             page.select_option("#pastMode", "original")
             assert page.inner_text("#pastText").strip() == "A: Привет."
             page.locator("#closePast").click()
+            page.set_input_files("#file", [
+                {"name": name + ".json", "mimeType": "application/json",
+                 "buffer": json.dumps(state if name != "bad" else {}).encode()}
+                for name in ("one", "bad", "two")])
+            page.click("#start")
+            page.get_by_text("Готово · 2 из 3", exact=True).wait_for()
+            assert "bad.json · Ошибка" in page.inner_text("#queueItems")
             page.locator("a[href=live]").click()
             # A silent virtual microphone exercises worklet capture without model downloads.
             page.evaluate("""() => {

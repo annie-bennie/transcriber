@@ -61,7 +61,7 @@ nav{margin:16px 0}
 <label id="urlBox" hidden>Ссылка на видео YouTube
 <input type="url" id="youtube" placeholder="https://www.youtube.com/watch?v=…"></label>
 <label id="drop"><strong id="filename">Выберите файл или перетащите его сюда</strong>
-<small>Аудио, видео или JSON из Transcriber</small><input id="file" type="file" required></label>
+<small>Аудио, видео или JSON из Transcriber · можно выбрать несколько</small><input id="file" type="file" multiple required></label>
 <div class="row">
 <label>Язык записи<select id="lang"><option value="ru">Русский</option><option value="en">Английский</option><option value="">Другой</option></select></label>
 <label id="other" hidden>Код языка<input id="code" placeholder="например, fr" pattern="[a-z]{2,3}"></label>
@@ -76,6 +76,12 @@ nav{margin:16px 0}
 <small id="savedDefaults" role="status"></small>
 </fieldset>
 </form>
+<section id="queue" hidden>
+<h2 id="queueHeading">Очередь файлов</h2>
+<small id="queueHint">Файлы будут обработаны по очереди. Не закрывайте вкладку до окончания очереди.</small>
+<ol id="queueItems" style="overflow-wrap:anywhere;max-height:30vh;overflow:auto"></ol>
+<button id="stopQueue" hidden type="button">Остановить после текущего файла</button>
+</section>
 <section id="panel" hidden>
 <h2 id="stage" role="status"></h2>
 <details hidden id="diagnostic"><summary>Технические подробности</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>
@@ -187,14 +193,41 @@ if (location.protocol === 'file:') {
 }
 const file = el('file'), lang = el('lang'), device = el('device');
 const bar = el('bar'), stage = el('stage'), preview = el('preview');
+let batch = false, stopQueue = false;
+el('stopQueue').onclick = () => {
+  stopQueue = true;
+  el('stopQueue').hidden = true;
+  el('queueHint').textContent = 'После текущего файла очередь остановится.';
+};
+window.addEventListener('beforeunload', event => {
+  if (batch) { event.preventDefault(); event.returnValue = ''; }
+});
+function queueItems(files) {
+  el('queue').hidden = files.length < 2;
+  el('queueItems').replaceChildren();
+  el('queueHeading').textContent = 'Очередь файлов · ' + files.length;
+  el('queueHint').textContent = 'Файлы будут обработаны по очереди. Не закрывайте вкладку до окончания очереди.';
+  if (files.length < 2) return [];
+  return files.map(source => {
+    const item = document.createElement('li');
+    item.textContent = source.name + ' · ';
+    const state = document.createElement('span');
+    state.textContent = 'Ожидает';
+    item.append(state);
+    el('queueItems').append(item);
+    return state;
+  });
+}
 function configure() {
   const online = el('sourceType').value === 'youtube';
   el('drop').hidden = file.disabled = online;
   el('urlBox').hidden = el('youtube').disabled = !online;
   el('youtube').required = online;
-  const name = !online && file.files[0]?.name || '';
-  const saved = name.toLowerCase().endsWith('.json');
-  el('filename').textContent = name || 'Выберите файл или перетащите его сюда';
+  const files = online ? [] : Array.from(file.files);
+  const saved = files.length > 0 && files.every(f => f.name.toLowerCase().endsWith('.json'));
+  el('filename').textContent = files.length > 1 ? 'Выбрано файлов · ' + files.length :
+    files[0]?.name || 'Выберите файл или перетащите его сюда';
+  queueItems(files);
   device.disabled = lang.disabled = saved;
   el('saveDefaults').hidden = saved;
   el('other').hidden = el('code').disabled = saved || !!lang.value;
@@ -221,12 +254,37 @@ function seconds(time) {
 
 el('form').onsubmit = async event => {
   event.preventDefault();
-  await showJob();
+  const files = el('sourceType').value === 'youtube' ? [] : Array.from(file.files);
+  if (files.length < 2) return showJob();
+  const items = queueItems(files);
+  batch = true;
+  stopQueue = false;
+  let completed = 0;
+  try {
+    for (const [i,source] of files.entries()) {
+      if (stopQueue) {
+        items[i].textContent = 'Пропущен';
+        continue;
+      }
+      el('queueHeading').textContent = 'Файл ' + (i+1) + ' из ' + files.length;
+      el('stopQueue').hidden = i === files.length - 1;
+      items[i].textContent = 'Обрабатывается';
+      const state = await showJob(null, source);
+      items[i].textContent = state;
+      if (state === 'Готово') completed++;
+    }
+  } finally {
+    batch = false;
+    el('quit').disabled = el('settings').disabled = false;
+    el('stopQueue').hidden = true;
+    el('queueHeading').textContent = 'Готово · ' + completed + ' из ' + files.length;
+    el('queueHint').textContent = 'Откройте готовые тексты в разделе «Мои записи».';
+  }
 };
 
-async function showJob(existing) {
+async function showJob(existing, selected) {
   const online = el('sourceType').value === 'youtube';
-  const source = online ? null : file.files[0];
+  const source = online ? null : selected || file.files[0];
   el('quit').disabled = true;
   el('diagnostic').hidden = true;
   el('diagnostic').open = false;
@@ -235,7 +293,7 @@ async function showJob(existing) {
     device: device.value, format: el('layout').value
   });
   if (!existing) query.set(online ? 'youtube' : 'name', online ? el('youtube').value.trim() : source.name);
-  el('draft').hidden = lang.disabled;
+  el('draft').hidden = !!source?.name.toLowerCase().endsWith('.json');
   el('settings').disabled = el('links').hidden = true;
   el('panel').hidden = bar.hidden = false;
   bar.removeAttribute('value');
@@ -349,16 +407,18 @@ async function showJob(existing) {
       for (const line of lines) update(JSON.parse(line));
     }
     if (!cancelled && el('links').hidden) throw Error('Соединение прервалось. Проверьте папку результатов.');
+    return cancelled ? 'Отменено' : 'Готово';
   } catch (error) {
     stage.textContent = 'Ошибка · ' + error.message;
+    return stage.textContent;
   } finally {
     el('cancel').hidden = true;
     clearInterval(timer);
-    el('quit').disabled = false;
+    el('quit').disabled = batch;
     tick();
     el('details').textContent = '';
     bar.hidden = true;
-    el('settings').disabled = false;
+    el('settings').disabled = batch;
   }
 }
 
