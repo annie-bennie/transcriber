@@ -83,6 +83,9 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <label id="meetingBox" hidden>Откуда брать звук встречи<select id="meetingDevice">
 <option value="">Вкладка, окно или экран · выбрать при запуске</option></select></label>
 <button type="button" id="discover">Показать доступные аудиовходы</button>
+<button type="button" id="testInputs">Проверить звук</button>
+<div id="testLevels"></div>
+<small id="testStatus" role="status">8 секунд проверки без записи и распознавания.</small>
 <p id="shareHint" hidden>Для звонка в наушниках выберите вкладку со встречей или экран с системным звуком. В окне браузера включите передачу аудио. Варианты зависят от браузера и ОС.</p>
 <div class="row"><label>Язык речи<input id="language" value="ru" required pattern="[a-z]{2,3}"></label>
 <label>Устройство<select id="device"><option value="auto">Авто · GPU → CPU</option><option value="cpu">CPU</option></select></label>
@@ -180,6 +183,80 @@ el('source').onchange = () => {
   el('shareHint').hidden = el('source').value === 'mic';
 };
 el('source').onchange();
+for (const id of ['source','mic','meetingDevice']) {
+  el(id).addEventListener('change', () => {
+    el('testLevels').replaceChildren();
+    el('testStatus').textContent = '8 секунд проверки без записи и распознавания.';
+  });
+}
+async function getStreams(s,source) {
+    if(source!=='mic'){
+      const input=el('meetingDevice').value;
+      const stream=input
+        ? await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:input},echoCancellation:false}})
+        : await navigator.mediaDevices.getDisplayMedia({
+            video:true, audio:{suppressLocalAudioPlayback:false}, systemAudio:'include'
+          });
+      s.streams.push({track:'shared',stream});
+      if(!stream.getAudioTracks().length) throw Error('Выберите вкладку или экран с передачей звука.');
+    }
+    if(source!=='shared'){
+      const id=el('mic').value;
+      const stream=await navigator.mediaDevices.getUserMedia({audio:id?{deviceId:{exact:id}}:true});
+      s.streams.push({track:'mic',stream});
+      if(source==='both' && el('meetingDevice').value &&
+          stream.getAudioTracks()[0].getSettings().deviceId===el('meetingDevice').value)
+        throw Error('Выберите разные аудиовходы для микрофона и звука встречи.');
+    }
+}
+function inputError(e) {
+  return ({NotAllowedError:'Доступ не предоставлен. Разрешите захват звука в браузере.',
+           NotFoundError:'Аудиовход не найден. Проверьте подключение и обновите список.',
+           NotReadableError:'Устройство занято или недоступно. Проверьте настройки системы.',
+           OverconstrainedError:'Выбранный аудиовход больше недоступен.'})[e.name] || e.message;
+}
+el('testInputs').onclick = async () => {
+  if (run || el('startLive').disabled) return;
+  const test = {streams:[]}, levels = el('testLevels'), status = el('testStatus');
+  levels.replaceChildren();
+  el('startLive').disabled = el('settings').disabled = true;
+  status.textContent = 'Предоставьте доступ к выбранным источникам.';
+  let context, timer;
+  try {
+    await getStreams(test,el('source').value);
+    context = new AudioContext();
+    await context.resume();
+    const sources = test.streams.map(({track,stream}) => {
+      const input = context.createMediaStreamSource(stream);
+      const analyser = context.createAnalyser();
+      input.connect(analyser);
+      const label = document.createElement('label'), meter = document.createElement('meter');
+      label.textContent = track === 'mic' ? 'Микрофон ' : 'Звук встречи ';
+      label.append(meter);
+      levels.append(label);
+      return {input, analyser, meter, label, heard:false, samples:new Float32Array(analyser.fftSize)};
+    });
+    status.textContent = 'Скажите несколько слов или включите звук встречи.';
+    timer = setInterval(() => {
+      for (const item of sources) {
+        item.analyser.getFloatTimeDomainData(item.samples);
+        const peak = item.samples.reduce((a,b) => Math.max(a,Math.abs(b)),0);
+        item.meter.value = Math.sqrt(peak);
+        if (peak >= .008) item.heard = true;
+      }
+    },80);
+    await new Promise(resolve => setTimeout(resolve,8000));
+    for (const item of sources)
+      item.label.replaceChildren(item.label.firstChild, item.heard ? '· сигнал есть' : '· звук не обнаружен');
+    status.textContent = 'Проверка завершена. При запуске снова выберите окно встречи, если потребуется.';
+  } catch (e) { status.textContent = inputError(e); }
+  finally {
+    clearInterval(timer);
+    test.streams.forEach(({stream})=>stream.getTracks().forEach(t=>t.stop()));
+    if (context) await context.close().catch(()=>{});
+    el('startLive').disabled = el('settings').disabled = false;
+  }
+};
 el('discover').onclick = async () => {
   let stream;
   try {
@@ -193,7 +270,7 @@ el('discover').onclick = async () => {
           select.add(new Option(d.label || 'Аудиовход', d.deviceId));
       select.value = old;
     }
-  } catch (e) { message('Доступ к микрофону: ' + e.message); }
+  } catch (e) { message('Доступ к микрофону: ' + inputError(e)); }
   finally { stream?.getTracks().forEach(t => t.stop()); }
 };
 async function request(action, params, body) {
@@ -548,24 +625,7 @@ el('form').onsubmit = async ev => {
   message('Выбор источников звука');
   try {
     const source=el('source').value;
-    if(source!=='mic'){
-      const input=el('meetingDevice').value;
-      const stream=input
-        ? await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:input},echoCancellation:false}})
-        : await navigator.mediaDevices.getDisplayMedia({
-            video:true, audio:{suppressLocalAudioPlayback:false}, systemAudio:'include'
-          });
-      s.streams.push({track:'shared',stream});
-      if(!stream.getAudioTracks().length) throw Error('Выберите вкладку или экран с передачей звука.');
-    }
-    if(source!=='shared'){
-      const id=el('mic').value;
-      const stream=await navigator.mediaDevices.getUserMedia({audio:id?{deviceId:{exact:id}}:true});
-      s.streams.push({track:'mic',stream});
-      if(source==='both' && el('meetingDevice').value &&
-          stream.getAudioTracks()[0].getSettings().deviceId===el('meetingDevice').value)
-        throw Error('Выберите разные аудиовходы для микрофона и звука встречи.');
-    }
+    await getStreams(s,source);
     s.ctx=new AudioContext({sampleRate:16000});
     await s.ctx.resume();
     await s.ctx.audioWorklet.addModule('capture.js');
@@ -606,7 +666,7 @@ el('form').onsubmit = async ev => {
     s.started=performance.now();
     s.clockTimer=setInterval(()=>timing(s),500);
     status(s);
-  } catch(e) {s.error=e.message;await stop(s);}
+  } catch(e) {s.error=inputError(e);await stop(s);}
 };
 window.addEventListener('beforeunload', e=>{if(run){e.preventDefault();e.returnValue='';}});
 </script></html>
