@@ -221,7 +221,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path == self.server.route + "history":
+        if self.path == self.server.route + "setup":
+            from .setup import status
+            try:
+                payload = status(self.server.output)
+            except Exception as exc:
+                payload = describe_error(exc)
+            self.headers_for("application/json")
+            self.wfile.write(json.dumps(payload).encode())
+        elif self.path == self.server.route + "history":
             try:
                 items = [info for info, _, _ in history.entries(self.server.output)]
             except (OSError, sqlite3.Error, ValueError):

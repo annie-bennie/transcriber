@@ -46,6 +46,10 @@ def verify(folder):
         page = browser.new_page()
         page.goto(url)
         try:
+            page.click("#setup summary")
+            page.wait_for_selector("#modelList div")
+            assert page.locator("#modelList div").count() == 3
+            page.click("#setup summary")
             state = {"source": {"name": "example.wav"}, "stages": {"transcribe": "done"},
                      "speakers": ["A"], "segments": [{"id": 0, "start": 0, "end": 1,
                                                       "speaker": "A", "text": "Привет."}]}

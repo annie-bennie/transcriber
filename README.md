@@ -95,6 +95,8 @@ it if you move the project or environment. use the button at the bottom of the
 page to stop the local server. closing the tab alone leaves it running.
 
 the interface is in russian. pick an audio or video file, or paste a YouTube video link. choose the language and text format.
+open **Первый запуск и проверка моделей** to see the automatic device, available
+space and cached file models. checking the inventory does not download weights.
 use **Запомнить** to save defaults separately for files and live meetings in the
 results directory. links, filenames, audio device ids and consent to keep audio
 for recovery or refinement are never part of these defaults.

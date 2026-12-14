@@ -31,6 +31,9 @@ progress{width:100%;accent-color:#08695f}
 article{white-space:pre-wrap;overflow-wrap:anywhere;max-height:46vh;overflow:auto;line-height:1.75}
 nav{margin:16px 0}
 #history summary{font-size:20px;font-weight:650;cursor:pointer}
+#setup{margin-bottom:18px;padding:12px 16px;background:#e6eeed;border-radius:12px}
+#setup summary{font-weight:600;cursor:pointer;color:#08695f}
+#setup p{margin:8px 0}
 #search{width:100%;margin:12px 0;border:1px solid #9cafb3}
 #records button{width:100%;display:flex;gap:8px;align-items:center;justify-content:space-between;text-align:left;background:none;color:#08695f;border-top:1px solid #d5dfdf;border-radius:0;padding:14px 0;overflow-wrap:anywhere}
 #records button:hover{text-decoration:underline}
@@ -52,6 +55,16 @@ nav{margin:16px 0}
 <main>
 <h1>Расшифровка записи</h1>
 <nav><a href="live">Распознавать вживую · микрофон и звук встречи</a></nav>
+<details id="setup">
+<summary>Первый запуск и проверка моделей</summary>
+<p>Распознавание выполняется на этом компьютере. Для первой расшифровки нужен интернет, чтобы скачать модели. Для полного комплекта потребуется около 2,5 ГБ.</p>
+<small>Для файла выберите язык и нажмите «Распознать». Текст появится ниже и останется в «Моих записях». Для живой встречи перейдите по ссылке выше.</small>
+<p id="hardware" role="status"></p>
+<div id="modelList"></div>
+<small id="space"></small>
+<small>Проверка ищет файлы моделей для записей на диске. В режиме живого распознавания на CPU может понадобиться отдельная модель.</small>
+<button id="checkSetup" type="button">Проверить ещё раз</button>
+</details>
 <form id="form">
 <fieldset id="settings">
 <label>Источник<select id="sourceType">
@@ -141,6 +154,31 @@ nav{margin:16px 0}
 <script src="results.js"></script>
 <script>
 const el = id => document.getElementById(id);
+const modelNames = {speech:'Распознавание речи · Whisper turbo', speakers:'Разделение спикеров',
+                    emotion:'Анализ эмоций · подробный формат'};
+async function checkSetup() {
+  el('checkSetup').disabled = true;
+  el('hardware').textContent = 'Проверяем устройство и модели…';
+  el('modelList').replaceChildren();
+  el('space').textContent = '';
+  try {
+    const data = await (await fetch('setup')).json();
+    if (data.error) throw Error();
+    el('hardware').textContent = 'Transcriber ' + data.version + ' · В режиме «Авто» — ' + data.device;
+    for (const [key,ready] of Object.entries(data.models)) {
+      const line = document.createElement('div');
+      line.textContent = modelNames[key] + (ready ? ' · файлы найдены' : ' · потребуется загрузка');
+      el('modelList').append(line);
+    }
+    const size = value => value == null ? 'неизвестно' : value.toFixed(1)+' ГиБ';
+    el('space').textContent = 'Свободно для временных файлов — '+size(data.temporary)+
+      ', для результатов — '+size(data.results)+'.';
+  } catch {
+    el('hardware').textContent = 'Проверка недоступна. Запустите transcribe --check для диагностики.';
+  } finally { el('checkSetup').disabled = false; }
+}
+el('checkSetup').onclick = checkSetup;
+el('setup').ontoggle = () => { if (el('setup').open) checkSetup(); };
 let records = [], limit = 5;
 const kinds = {file:'Файл', youtube:'YouTube', live:'Вживую', refined:'Уточнено', recovered:'Восстановлено'};
 async function openRecord(id) {
