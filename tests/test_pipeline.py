@@ -760,6 +760,14 @@ check("nothing anywhere is None, not a guess",
       interpreter(None, environ={}, exists=never, importable=lambda name: False), None)
 
 print()
+from transcriber.check import cached_repos
+from huggingface_hub.errors import CacheNotFound
+
+with patch("huggingface_hub.scan_cache_dir", side_effect=CacheNotFound("empty", Path("empty"))):
+    check("first launch has no cached models", cached_repos(), set())
+with patch("huggingface_hub.scan_cache_dir", side_effect=PermissionError()):
+    check("unreadable cache remains a warning", cached_repos(), None)
+
 from transcriber.browser import progress, youtube_video
 
 check("youtube short link is normalised to a single video",
