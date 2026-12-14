@@ -7,6 +7,13 @@
 
 # json is the main artefact — it holds the full text of a recording.
 *.json
+# local browser history, speaker corrections and crash recovery data
+.transcriber.sqlite*
+.queue.sqlite*
+.unfinished/
+*.pcm
+*.json.tmp
+*.txt.tmp
 # tool configs, which cannot contain data, are the exception.
 !/.github/**/*.json
 !/.claude/**/*.json
