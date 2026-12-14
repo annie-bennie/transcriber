@@ -95,6 +95,9 @@ the browser's audio checkbox. for desktop apps, select a screen or window
 with audio when the browser offers it. if your OS exposes a loopback or virtual
 audio input, click the device list button and select it as the meeting source.
 the level meters show which sources are receiving sound.
+use **Проверить звук** to check each selected input for eight seconds. this
+test stays in the browser, saves no audio and stops the input streams when
+done. select the meeting window again when starting the real session.
 
 on cuda with at least 6 GiB free, opening the live page preloads a cached
 turbo model. the green indicator means the model is ready. idle weights are
