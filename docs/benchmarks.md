@@ -2,6 +2,34 @@
 
 [← back to readme](../README.md)
 
+## live browser latency
+
+in a development environment with the project installed, run
+`python -m pip install playwright` and `python -m playwright install chromium`.
+use the same local recording and machine for comparisons:
+
+```sh
+python tools/benchmark_live.py meeting.mp4 --seconds 60 --language ru
+python tools/benchmark_live.py meeting.mp4 --seconds 60 --language ru --device cpu
+python tools/benchmark_live.py meeting.mp4 --seconds 60 --language ru --device cpu --no-previews
+```
+
+the tool feeds local audio through a virtual browser input in real time. it
+never requests the microphone. use a clip up to 600 seconds. the first run may
+download weights. use `--channel msedge` to test an installed Edge browser.
+use `--profile fast` for base. keep a reference transcript for quality comparisons.
+
+- `prepare_ms` runs from the start command to playback. automatic warmup may
+  already be underway. it excludes time spent launching the server and browser.
+- `first_text_ms` starts at playback, including leading silence and provisional words.
+- `mean_ms` and nearest-rank `p95_ms` measure the interval between a completed
+  audio chunk reaching the browser queue and its final nonempty reply. they
+  exclude the audio collection window. check `speech_chunks` before comparing tails.
+- `peak_queue` counts outstanding final chunks. `drain_ms` covers the time from
+  playback ending to the completed stop, including the last partial chunk.
+
+## file and speaker benchmarks
+
 `tools/benchmark.py` runs the pipeline against public datasets. install the extras first:
 
 ```bash
