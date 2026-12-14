@@ -120,6 +120,10 @@ function seconds(time) {
 
 el('form').onsubmit = async event => {
   event.preventDefault();
+  await showJob();
+};
+
+async function showJob(existing) {
   const online = el('sourceType').value === 'youtube';
   const source = online ? null : file.files[0];
   el('quit').disabled = true;
@@ -129,14 +133,14 @@ el('form').onsubmit = async event => {
     language: lang.disabled ? 'ru' : lang.value || el('code').value,
     device: device.value, format: el('layout').value
   });
-  query.set(online ? 'youtube' : 'name', online ? el('youtube').value.trim() : source.name);
+  if (!existing) query.set(online ? 'youtube' : 'name', online ? el('youtube').value.trim() : source.name);
   el('draft').hidden = lang.disabled;
   el('settings').disabled = el('links').hidden = true;
   el('panel').hidden = bar.hidden = false;
   bar.removeAttribute('value');
   preview.textContent = el('folder').textContent = '';
   stage.textContent = online ? 'Подключение к YouTube' : 'Чтение файла';
-  const started = Date.now();
+  let started = Date.now();
   let stageStart = started;
   const clock = seconds => new Date(seconds * 1000).toISOString().slice(11,19);
   const tick = () => {
@@ -148,10 +152,14 @@ el('form').onsubmit = async event => {
   const timer = setInterval(tick, 1000);
   el('details').textContent = '';
   el('warning').textContent = '';
-  el('info').textContent = online ? 'YouTube' : source.name;
+  el('info').textContent = existing ? '' : online ? 'YouTube' : source.name;
   let duration = 0;
   let cancelled = false;
   function update(data) {
+    if (existing && data.started) {
+      started = data.started;
+      el('info').textContent = data.name;
+    }
     if (data.cancel) {
       const button = el('cancel');
       button.hidden = button.disabled = false;
@@ -222,7 +230,7 @@ el('form').onsubmit = async event => {
     }
   }
   try {
-    const response = await fetch('?' + query, {method:'POST', body:source});
+    const response = existing || await fetch('?' + query, {method:'POST', body:source});
     if (response.status === 409) throw Error('Дождитесь завершения другой записи.');
     if (!response.ok) throw Error('Не удалось передать файл (' + response.status + ').');
     const reader = response.body.getReader();
@@ -247,6 +255,14 @@ el('form').onsubmit = async event => {
     bar.hidden = true;
     el('settings').disabled = false;
   }
-};
+}
+
+if (location.protocol !== 'file:') {
+  el('settings').disabled = true;
+  fetch('current', {cache:'no-store'}).then(response => {
+    if (response.status === 200) return showJob(response);
+    el('settings').disabled = false;
+  }).catch(() => { el('settings').disabled = false; });
+}
 </script>
 </html>

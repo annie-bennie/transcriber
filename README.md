@@ -101,6 +101,11 @@ stages that don't report a total show elapsed time without a percentage.
 speaker labels and formatting come at the end. you can also open a saved JSON to change the text
 format without running the models again.
 
+after the file has been copied or the youtube download has finished, you can
+reload the page or reopen the same local link to see the latest job. keep the
+local server running. cancelling recognition stops the worker and keeps any
+json checkpoint already written. live capture needs its tab to stay open.
+
 the recording stays on your computer. allow space for a temporary copy and
 the first model downloads. each run gets its own folder under `~/Transcripts`
 (change it with `--ui --output-dir PATH`). open the finished text in the
