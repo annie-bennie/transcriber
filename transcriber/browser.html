@@ -63,6 +63,7 @@ nav{margin:16px 0}
 </form>
 <section id="panel" hidden>
 <h2 id="stage" role="status"></h2>
+<details hidden id="diagnostic"><summary>Технические подробности</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>
 <div id="info"></div>
 <progress id="bar" aria-label="Ход обработки"></progress>
 <small id="details"></small><small id="elapsed"></small>
@@ -120,6 +121,8 @@ el('form').onsubmit = async event => {
   const online = el('sourceType').value === 'youtube';
   const source = online ? null : file.files[0];
   el('quit').disabled = true;
+  el('diagnostic').hidden = true;
+  el('diagnostic').open = false;
   const query = new URLSearchParams({
     language: lang.disabled ? 'ru' : lang.value || el('code').value,
     device: device.value, format: el('layout').value
@@ -146,6 +149,10 @@ el('form').onsubmit = async event => {
   let duration = 0;
   function update(data) {
     if (data.reset) preview.textContent = '';
+    if (data.diagnostic) {
+      el('diagnostic').querySelector('pre').textContent = data.diagnostic;
+      el('diagnostic').hidden = false;
+    }
     if (data.error) throw Error(data.error);
     if (data.stage && data.stage !== stage.textContent) {
       stageStart = Date.now();

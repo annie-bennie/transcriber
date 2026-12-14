@@ -17,6 +17,7 @@ from pathlib import Path
 from .asr import Transcription, excessive_word_rate, make_backend
 from .compat import default_device, patch_torchaudio
 from .config import SAMPLE_RATE
+from .ui_errors import describe_error
 
 
 def live_choice(options):
@@ -552,12 +553,7 @@ def handle_live(handler, action, options):
         if server.live:
             session.renew(server)
     except Exception as exc:
-        messages = [str(exc)]
-        cause = exc.__cause__
-        while cause:
-            messages.append(str(cause))
-            cause = cause.__cause__
-        response = {"error": "\n".join(messages)}
+        response = describe_error(exc)
     try:
         handler.headers_for("application/json")
         handler.wfile.write(json.dumps(response).encode())

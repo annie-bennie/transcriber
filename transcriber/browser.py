@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from .config import MEDIA_EXTS
 from .render import write_output
 from .state import load_state, rebuild_derived
+from .ui_errors import describe_error
 
 
 def youtube_video(link):
@@ -238,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
                 links[key] = link
             self.emit({"result": report.read_text(encoding="utf-8"), **links})
         except Exception as exc:
-            self.emit({"error": str(exc) or "Не удалось получить текст."})
+            self.emit(describe_error(exc))
         finally:
             self.server.busy.release()
 

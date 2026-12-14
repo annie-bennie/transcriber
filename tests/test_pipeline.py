@@ -769,6 +769,14 @@ with patch("huggingface_hub.scan_cache_dir", side_effect=PermissionError()):
     check("unreadable cache remains a warning", cached_repos(), None)
 
 from transcriber.browser import progress, youtube_video
+from transcriber.ui_errors import describe_error
+
+oom = describe_error(RuntimeError("CUDA out of memory"))
+check("GPU error offers CPU fallback", "CPU" in oom["error"], True)
+check("technical text is separate", oom["diagnostic"], "CUDA out of memory")
+check("keep actionable validation messages", describe_error(ValueError("Проверьте файл.")),
+      {"error": "Проверьте файл."})
+check("full disk has a specific hint", "место" in describe_error(OSError(28, "full"))["error"], True)
 
 check("youtube short link is normalised to a single video",
       youtube_video("https://youtu.be/BaW_jenozKc?list=unused"),

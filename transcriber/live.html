@@ -53,6 +53,7 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <div id="levels"></div>
 <small>Пока идёт распознавание, фрагменты звука временно хранятся на диске.</small>
 <small id="warning"></small>
+<details hidden id="diagnostic"><summary>Технические подробности</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>
 <div id="transcript" tabindex="0" role="region" aria-label="Текст разговора">
 <article id="lines"></article>
 <aside id="drafts" aria-label="Предварительные слова"><div id="draft-mic"></div><div id="draft-shared"></div></aside>
@@ -184,6 +185,10 @@ async function request(action, params, body) {
   const res = await fetch('live/' + action + '?' + new URLSearchParams(params), {method:'POST', body});
   if (!res.ok) throw Error(res.status === 409 ? 'Программа занята другой записью.' : 'Ошибка соединения (' + res.status + ')');
   const data = await res.json();
+  if (data.diagnostic) {
+    el('diagnostic').querySelector('pre').textContent = data.diagnostic;
+    el('diagnostic').hidden = false;
+  }
   if (data.error) throw Error(data.error);
   return data;
 }
@@ -425,6 +430,8 @@ async function prepareRecording() {
   }
 }
 el('form').onsubmit = async ev => {
+  el('diagnostic').hidden = true;
+  el('diagnostic').open = false;
   ev.preventDefault();
   if(run) return;
   stopPolling();
