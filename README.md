@@ -154,7 +154,16 @@ if recognition falls behind, unprocessed audio waits in a local temporary
 folder. allow about 115 MB per hour of queued audio per source. processed
 chunks are removed as the transcript is written. keep the tab open after
 stopping until the queue drains. this buffer is temporary and does not
-recover a session after a crash.
+recover a session after a crash by default.
+
+for crash recovery, enable **Восстановление очереди после сбоя** before starting.
+this keeps an extra local copy of pending audio in the result folder, replacing
+each chunk with text as it finishes. after a crash, reopen live transcription
+with the same output directory and choose the interrupted recording. recovery
+writes `recovered.txt` without starting the microphone. pending chunks get source
+labels only. audio that never reached the server and the optional refinement
+pass cannot be recovered. the queue is removed on success. otherwise it stays
+until you recover it or delete the recording folder.
 
 enable speaker recognition to label voices within each source. short turns
 can stay unlabelled and a single speech segment can contain several voices.

@@ -44,6 +44,11 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <p>Для запуска из терминала используйте <code>transcribe --ui</code>.</p></section>
 <main>
 <h1>Распознавание вживую</h1>
+<section id="recovery" hidden>
+<strong>Прерванные записи</strong>
+<small>Можно завершить обработку очереди без включения микрофона. Для оставшихся фрагментов сохранятся подписи источников без различения голосов.</small>
+<div id="unfinished"></div>
+</section>
 <section>
 <strong role="status" id="status">Можно начинать запись</strong>
 <small id="readiness" role="status" hidden></small>
@@ -83,6 +88,8 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <option value="fast">Быстрее · base</option></select></label></div>
 <small>При первом запуске программа скачает выбранную модель до начала записи. На CUDA сохранённая turbo загружается заранее. После двух минут ожидания память освобождается.</small>
 <label><input id="partials" type="checkbox" checked> Показывать слова по ходу речи</label>
+<label><input id="recover" type="checkbox"> Восстановление очереди после сбоя</label>
+<small>Дополнительная локальная копия звука хранится в папке записи до обработки фрагмента. После сбоя она останется там до восстановления или удаления папки.</small>
 <label><input id="voices" type="checkbox"> Различать голоса внутри каждого источника</label>
 <small>По умолчанию микрофон и звук встречи подписаны отдельно. Включите эту опцию, если через один источник говорят несколько человек.</small>
 <label><input id="refine" type="checkbox"> Уточнить текст и спикеров после остановки</label>
@@ -193,6 +200,42 @@ async function request(action, params, body) {
   if (data.error) throw Error(data.error);
   return data;
 }
+async function listUnfinished() {
+  const {items} = await request('unfinished', {});
+  const box = el('unfinished');
+  box.replaceChildren();
+  for (const item of items) {
+    const button = document.createElement('button');
+    button.textContent = 'Восстановить · ' + new Date(item.modified).toLocaleString('ru') +
+      ' · в очереди ' + item.pending;
+    button.onclick = async () => {
+      if (run || el('startLive').disabled) return;
+      el('startLive').disabled = el('settings').disabled = true;
+      el('recovery').hidden = true;
+      stopPolling();
+      message('Восстанавливаем запись…');
+      try {
+        const result = await request('recover', {id:item.id});
+        el('lines').textContent = result.text;
+        el('folder').textContent = result.folder;
+        el('download').href = result.txt;
+        el('download').removeAttribute('download');
+        el('download').hidden = false;
+        editNames();
+        message('Запись восстановлена');
+      } catch (e) { message('Ошибка · ' + e.message); }
+      finally {
+        el('startLive').disabled = el('settings').disabled = false;
+        listUnfinished().catch(() => {});
+      }
+    };
+    box.append(button);
+  }
+  el('recovery').hidden = !items.length;
+}
+if (location.protocol !== 'file:')
+  window.addEventListener('pageshow', () => preparation.then(listUnfinished).catch(() => {}));
+
 function editNames() {
   const original = el('lines').textContent;
   const pattern = /^(\[\d+:\d\d:\d\d\] )((?:Микрофон|Звук встречи)(?: · Спикер \d+)?): /gm;
@@ -399,6 +442,7 @@ async function stop(s) {
     el('levels').replaceChildren();
     el('settings').disabled=false;
     run=null;
+    if (s.error && el('recover').checked) listUnfinished().catch(() => {});
     if (!s.session && el('device').value === 'auto' && el('profile').value === 'auto')
       pollModel(generation);
     else readiness('deferred');
@@ -496,7 +540,7 @@ el('form').onsubmit = async ev => {
     await s.ctx.audioWorklet.addModule('capture.js');
     el('warning').textContent='';
     const data=await request('start',{device:el('device').value,language:el('language').value,
-      dual:Number(source==='both'),
+      dual:Number(source==='both'),recover:Number(el('recover').checked),
       profile:el('profile').value,voices:Number(el('voices').checked),refine:Number(el('refine').checked)});
     s.session=data.session;
     el('storage').textContent=data.storage || '';

@@ -961,6 +961,29 @@ with TemporaryDirectory() as output:
     check("processed audio is removed", list(folder.iterdir()), [])
     session.close(Mock())
     check("session cleanup removes the buffer", folder.exists(), False)
+    check("default capture has no journal", (session.folder / ".queue.sqlite").exists(), False)
+
+from transcriber.recovery import available, recover
+
+with TemporaryDirectory() as output:
+    session = LiveSession(Mock(output=output), {"device": ["cpu"], "recover": ["1"]})
+    session.decode_file = Mock(return_value=Mock(text="first"))
+    session.accept(bytes(320), dict(track, seq=["0"]))
+    session.collect(wait=True)
+    session.accept(bytes(320), dict(track, seq=["1"]))
+    session.accept(bytes(320), dict(track, seq=["2"]))
+    check("active sessions cannot be restored", list(available(Path(output))), [])
+    session.close(Mock())
+    check("interrupted queue remains", list(available(Path(output)))[0]["pending"], 2)
+    try:
+        recover(session.folder, Mock(side_effect=["second", RuntimeError("interruption")]))
+    except RuntimeError:
+        pass
+    check("recovery checkpoints each chunk", list(available(Path(output)))[0]["pending"], 1)
+    restored = recover(session.folder, Mock(return_value="third")).read_text(encoding="utf-8")
+    check("saved prefix appears once", restored.count("first"), 1)
+    check("tail follows capture order", restored.endswith("second\nthird\n"), True)
+    check("successful recovery removes audio queue", list(available(Path(output))), [])
 
 with TemporaryDirectory() as output:
     with (
