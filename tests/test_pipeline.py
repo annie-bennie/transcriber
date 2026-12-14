@@ -760,17 +760,32 @@ check("nothing anywhere is None, not a guess",
       interpreter(None, environ={}, exists=never, importable=lambda name: False), None)
 
 print()
-from transcriber.check import cached_repos
 from huggingface_hub.errors import CacheNotFound
 
-with patch("huggingface_hub.scan_cache_dir", side_effect=CacheNotFound("empty", Path("empty"))):
+from transcriber.check import cached_repos
+
+with patch("huggingface_hub.scan_cache_dir", side_effect=CacheNotFound("empty", Path("."))):
     check("first launch has no cached models", cached_repos(), set())
 with patch("huggingface_hub.scan_cache_dir", side_effect=PermissionError()):
     check("unreadable cache remains a warning", cached_repos(), None)
 
-from transcriber.browser import progress, youtube_video
-from transcriber.ui_errors import describe_error
+import subprocess
+
+from transcriber.browser import FileJob, progress, youtube_video
+
+with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"]) as child:
+    job = FileJob()
+    job.worker = child
+    try:
+        check("stale cancel cannot stop another job", job.cancel("old"), False)
+        check("cancel active file worker", job.cancel(job.token), True)
+        check("cancelled worker exited", child.wait(timeout=5) != 0, True)
+        check("finished job refuses cancellation", job.cancel(job.token), False)
+    finally:
+        if child.poll() is None:
+            child.kill()
 from transcriber.storage import storage_warning
+from transcriber.ui_errors import describe_error
 
 with patch("transcriber.storage.shutil.disk_usage", return_value=Mock(free=2**30)):
     check("room for an upload", storage_warning(".", 1), "")
@@ -781,7 +796,8 @@ with patch("transcriber.storage.shutil.disk_usage", return_value=Mock(free=2**30
         check("too large to stage", "временных" in str(error), True)
     else:
         raise AssertionError("oversized upload accepted")
-with patch("transcriber.storage.shutil.disk_usage", side_effect=[Mock(free=2**30), Mock(free=1)]):
+with patch("transcriber.storage.shutil.disk_usage",
+           side_effect=[Mock(free=2**30), Mock(free=1)]):
     check("separate output volume", "результатов" in storage_warning("."), True)
 
 oom = describe_error(RuntimeError("CUDA out of memory"))
@@ -789,7 +805,7 @@ check("GPU error offers CPU fallback", "CPU" in oom["error"], True)
 check("technical text is separate", oom["diagnostic"], "CUDA out of memory")
 check("keep actionable validation messages", describe_error(ValueError("Проверьте файл.")),
       {"error": "Проверьте файл."})
-check("full disk has a specific hint", "место" in describe_error(OSError(28, "full"))["error"], True)
+check("full disk hint", "место" in describe_error(OSError(28, "full"))["error"], True)
 
 check("youtube short link is normalised to a single video",
       youtube_video("https://youtu.be/BaW_jenozKc?list=unused"),

@@ -17,8 +17,8 @@ from urllib.parse import parse_qs, quote, urlsplit
 from .config import MEDIA_EXTS
 from .render import write_output
 from .state import load_state, rebuild_derived
-from .ui_errors import describe_error
 from .storage import storage_warning
+from .ui_errors import describe_error
 
 
 def youtube_video(link):
@@ -70,7 +70,36 @@ def progress(line):
     return None
 
 
-def process(source, folder, options, emit):
+class FileJob:
+    def __init__(self):
+        self.token = secrets.token_urlsafe(24)
+        self.lock = threading.Lock()
+        self.worker = None
+        self.cancelled = False
+
+    def cancel(self, token):
+        import psutil
+
+        with self.lock:
+            worker = self.worker
+            if token != self.token or not worker or worker.poll() is not None:
+                return False
+            # ffmpeg and the speaker worker may outlive their parent.
+            try:
+                children = psutil.Process(worker.pid).children(recursive=True)
+            except psutil.NoSuchProcess:
+                return False
+            self.cancelled = True
+            worker.kill()
+            for child in reversed(children):
+                try:
+                    child.kill()
+                except psutil.NoSuchProcess:
+                    pass
+            return True
+
+
+def process(source, folder, options, emit, job):
     layout = options["format"][0]
     if source.suffix == ".json":
         state = load_state(source)
@@ -96,12 +125,18 @@ def process(source, folder, options, emit):
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                               encoding="utf-8", errors="replace",
                               env={**os.environ, "PYTHONIOENCODING": "utf-8"}) as worker:
+            with job.lock:
+                job.worker = worker
+            emit({"cancel": job.token})
             for line in worker.stdout:
                 tail.append(line.strip())
                 event = progress(line.strip())
                 if event:
                     emit(event)
-            if worker.wait():
+            code = worker.wait()
+            if job.cancelled:
+                return None
+            if code:
                 raise RuntimeError("\n".join(tail))
     suffix = "_lecture" if layout == "lecture" else "_speakers"
     report = folder / f"{source.stem}{suffix}.txt"
@@ -171,6 +206,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin") != self.server.origin:
             self.send_error(403)
             return
+        if url.path == self.server.route + "cancel":
+            job = self.server.job
+            if job and job.cancel(parse_qs(url.query).get("id", [""])[0]):
+                self.headers_for("text/plain")
+            else:
+                self.send_error(409)
+            return
         if url.path.startswith(self.server.route + "live/"):
             from .live import handle_live
             if not self.server.busy.acquire(blocking=False):
@@ -235,7 +277,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.emit({"stage": "Подготовка", "folder": str(folder)})
                 if suffix == ".json":
                     self.emit({"stage": "Форматирование сохранённого текста"})
-                report, checkpoint = process(source, folder, options, self.emit)
+                job = self.server.job = FileJob()
+                result = process(source, folder, options, self.emit, job)
+                if result is None:
+                    self.emit({"cancelled": True,
+                               "saved": (folder / (source.stem + ".json")).exists()})
+                    return
+                report, checkpoint = result
             links = {}
             for key, path in (("txt", report), ("json", checkpoint)):
                 link = self.server.route + secrets.token_urlsafe(16)
@@ -245,6 +293,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             self.emit(describe_error(exc))
         finally:
+            self.server.job = None
             self.server.busy.release()
 
     def copy_upload(self, source, size):
@@ -273,6 +322,7 @@ def serve(output_dir=None):
         server.output.mkdir(parents=True, exist_ok=True)
         server.busy = threading.Lock()
         server.files = {}
+        server.job = None
         server.live = None
         server.preload = None
         server.route = "/" + secrets.token_urlsafe(24) + "/"

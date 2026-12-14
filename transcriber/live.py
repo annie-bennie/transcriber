@@ -17,8 +17,8 @@ from pathlib import Path
 from .asr import Transcription, excessive_word_rate, make_backend
 from .compat import default_device, patch_torchaudio
 from .config import SAMPLE_RATE
-from .ui_errors import describe_error
 from .storage import storage_warning
+from .ui_errors import describe_error
 
 
 def live_choice(options):

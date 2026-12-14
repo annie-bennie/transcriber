@@ -20,7 +20,7 @@ def describe_error(exc):
         message = "Нет доступа к файлу или папке. Проверьте права на чтение и запись."
     elif any(s in text for s in ("connection refused", "connection reset", "timed out",
                                  "offline mode", "network is unreachable")):
-        message = "Не удалось подключиться для загрузки. Проверьте интернет и повторите попытку."
+        message = "Не удалось подключиться. Проверьте интернет и повторите попытку."
     elif isinstance(exc, ValueError) and re.match("[А-ЯЁ]", str(exc)):
         return {"error": str(exc)}
     else:

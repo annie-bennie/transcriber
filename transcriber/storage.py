@@ -15,7 +15,8 @@ def storage_warning(output, upload_bytes=0):
             warnings.append(f"Не удалось проверить место для {label}.")
             continue
         if free <= required:
-            raise ValueError(f"Недостаточно места для {label}. Освободите место на диске {path}.")
+            raise ValueError(f"Недостаточно места для {label}. "
+                             f"Освободите место на диске {path}.")
         # Model downloads and the duration of a call are unknown. Warn, don't
         # reject a short recording based on an estimated storage budget.
         if free - required < 512 * 1024**2:
