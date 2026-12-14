@@ -66,6 +66,7 @@ nav{margin:16px 0}
 <details hidden id="diagnostic"><summary>Технические подробности</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>
 <div id="info"></div>
 <small id="warning" role="alert"></small>
+<small id="resume"></small>
 <progress id="bar" aria-label="Ход обработки"></progress>
 <button id="cancel" type="button" hidden>Отменить обработку</button>
 <small id="details"></small><small id="elapsed"></small>
@@ -152,10 +153,12 @@ async function showJob(existing) {
   const timer = setInterval(tick, 1000);
   el('details').textContent = '';
   el('warning').textContent = '';
+  el('resume').textContent = '';
   el('info').textContent = existing ? '' : online ? 'YouTube' : source.name;
   let duration = 0;
   let cancelled = false;
   function update(data) {
+    if (data.resume) el('resume').textContent = 'Найдена сохранённая расшифровка. Проверяем, какие этапы можно пропустить.';
     if (existing && data.started) {
       started = data.started;
       el('info').textContent = data.name;
@@ -178,7 +181,7 @@ async function showJob(existing) {
       cancelled = true;
       el('draft').hidden = true;
       stage.textContent = 'Обработка отменена';
-      el('warning').textContent = data.saved ? 'Промежуточный JSON сохранён в папке результатов.' :
+      el('warning').textContent = data.saved ? 'Промежуточный JSON сохранён. Для локального файла выберите ту же запись, язык и формат, чтобы продолжить.' :
         'Обработка остановлена до первого сохранения.';
     }
     if (data.warning) el('warning').textContent = data.warning;

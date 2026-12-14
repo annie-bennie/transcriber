@@ -771,7 +771,23 @@ with patch("huggingface_hub.scan_cache_dir", side_effect=PermissionError()):
 
 import subprocess
 
-from transcriber.browser import FileJob, progress, youtube_video
+from transcriber.browser import FileJob, prepare_resume, progress, youtube_video
+
+with TemporaryDirectory() as root:
+    first, second = Path(root) / "clip-first", Path(root) / "clip-second"
+    first.mkdir()
+    second.mkdir()
+    source = Path("clip.mp4")
+    marker, found = prepare_resume(first, source, "abc", "ru", "lecture")
+    check("new file", found, False)
+    (first / "clip.json").write_text('{"stages":{"transcribe":"done"}}')
+    for fingerprint, language, layout in [
+            ("xyz", "ru", "lecture"), ("abc", "en", "lecture"), ("abc", "ru", "detailed")]:
+        check("reject unrelated checkpoint",
+              prepare_resume(second, source, fingerprint, language, layout)[1], False)
+    check("resume identical input",
+          prepare_resume(second, source, "abc", "ru", "lecture")[1], True)
+    check("copy without changing previous result", (second / "clip.json").is_file(), True)
 
 with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"]) as child:
     job = FileJob()

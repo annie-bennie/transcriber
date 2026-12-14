@@ -106,6 +106,12 @@ reload the page or reopen the same local link to see the latest job. keep the
 local server running. cancelling recognition stops the worker and keeps any
 json checkpoint already written. live capture needs its tab to stay open.
 
+to resume an interrupted local file after restarting the app, select the same
+recording with the same filename, language and text format. the app checks the file contents
+and copies the saved checkpoint to a new result folder. the first checkpoint
+is written after speech recognition finishes. earlier interruptions restart
+recognition. keep the results folder and its `.unfinished` index together.
+
 the recording stays on your computer. allow space for a temporary copy and
 the first model downloads. each run gets its own folder under `~/Transcripts`
 (change it with `--ui --output-dir PATH`). open the finished text in the

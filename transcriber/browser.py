@@ -1,4 +1,5 @@
 """Loopback-only browser UI. Each upload runs the ordinary CLI in its own process."""
+import hashlib
 import json
 import os
 import re
@@ -17,7 +18,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from .config import MEDIA_EXTS
 from .render import write_output
-from .state import load_state, rebuild_derived
+from .state import load_state, rebuild_derived, write_text_atomic
 from .storage import storage_warning
 from .ui_errors import describe_error
 
@@ -69,6 +70,31 @@ def progress(line):
         if marker in line:
             return {"stage": stage}
     return None
+
+
+def prepare_resume(folder, source, digest, language, layout):
+    """Only reuse a checkpoint for the same bytes and processing options."""
+    index = folder.parent / ".unfinished"
+    index.mkdir(exist_ok=True)
+    if index.resolve().parent != folder.parent.resolve():
+        raise ValueError("Проверьте папку незавершённых записей.")
+    key = hashlib.sha256(f"{digest}:{language}:{layout}:{source.name}".encode()).hexdigest()
+    marker = index / key
+    resumed = False
+    if marker.is_file() and not marker.is_symlink():
+        name = marker.read_text(encoding="utf-8")
+        if re.fullmatch(re.escape(source.stem) + r"-[a-z0-9_]+", name):
+            previous = folder.parent / name
+            path = previous / (source.stem + ".json")
+            if (previous.resolve().parent == folder.parent.resolve()
+                    and not path.is_symlink() and path.is_file()):
+                state = load_state(path)
+                if state and state.get("stages", {}).get("transcribe") == "done":
+                    text = json.dumps(state, ensure_ascii=False)
+                    write_text_atomic(folder / path.name, text)
+                    resumed = True
+    write_text_atomic(marker, folder.name)
+    return marker, resumed
 
 
 class FileJob:
@@ -318,20 +344,30 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("YouTube не предоставил аудио. Проверьте доступ "
                                          "к видео или выберите скачанный файл.")
                 else:
-                    self.copy_upload(source, size)
+                    digest = self.copy_upload(source, size)
                 # Only expose jobs once the input no longer depends on the client.
                 self.connection.settimeout(5)
                 job = self.file_job = self.server.job = FileJob()
                 self.emit({"stage": "Подготовка", "folder": str(folder),
                            "started": job.started, "name": name.name, "warning": warning})
+                marker = None
                 if suffix == ".json":
                     self.emit({"stage": "Форматирование сохранённого текста"})
+                elif not link:
+                    marker, resumed = prepare_resume(folder, source, digest,
+                                                     options["language"][0],
+                                                     options["format"][0])
+                    if resumed:
+                        self.emit({"resume": True})
                 result = process(source, folder, options, self.emit, job)
                 if result is None:
                     self.emit({"cancelled": True,
                                "saved": (folder / (source.stem + ".json")).exists()})
                     return
                 report, checkpoint = result
+                if (marker and marker.exists()
+                        and marker.read_text(encoding="utf-8") == folder.name):
+                    marker.unlink(missing_ok=True)
             links = {}
             for key, path in (("txt", report), ("json", checkpoint)):
                 link = self.server.route + secrets.token_urlsafe(16)
@@ -346,6 +382,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.busy.release()
 
     def copy_upload(self, source, size):
+        digest = hashlib.sha256()
         total = size
         reported = -5
         with source.open("wb") as stream:
@@ -354,12 +391,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not block:
                     raise ValueError("Передача файла прервалась.")
                 stream.write(block)
+                digest.update(block)
                 size -= len(block)
                 percent = (total - size) * 100 // total
                 if percent >= reported + 5 or not size:
                     self.emit({"stage": "Копирование файла", "done": total - size,
                                "total": total})
                     reported = percent
+        return digest.hexdigest()
 
 
 def serve(output_dir=None):
