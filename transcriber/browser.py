@@ -333,6 +333,31 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin") != self.server.origin:
             self.send_error(403)
             return
+        if url.path.startswith(self.server.route + "prepare/"):
+            from .setup import prepare
+            group = url.path.rsplit("/", 1)[-1]
+            if group not in ("speech", "speakers", "emotion"):
+                self.send_error(404)
+                return
+            if not self.server.busy.acquire(blocking=False):
+                self.send_error(409)
+                return
+            try:
+                if self.server.live:
+                    self.send_error(409)
+                    return
+                if self.server.preload:
+                    self.server.preload.release(self.server)
+                try:
+                    prepare(group)
+                    payload = {"ready": True}
+                except Exception as exc:
+                    payload = describe_error(exc)
+            finally:
+                self.server.busy.release()
+            self.headers_for("application/json")
+            self.wfile.write(json.dumps(payload).encode())
+            return
         if url.path.startswith(self.server.route + "edit/"):
             try:
                 size = int(self.headers.get("Content-Length", 0))

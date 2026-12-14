@@ -966,7 +966,27 @@ with TemporaryDirectory() as output:
     check("session cleanup removes the buffer", folder.exists(), False)
     check("default capture has no journal", (session.folder / ".queue.sqlite").exists(), False)
 
-from transcriber import exports, history, preferences
+from transcriber import exports, history, preferences, setup
+
+with TemporaryDirectory() as output:
+    target = Path(output) / "turbo.pt"
+    target.write_bytes(b"partial")
+    digest = hashlib.sha256(b"complete").hexdigest()
+    with (
+        patch.dict(sys.modules, {"whisper": Mock(_MODELS={"turbo": f"/{digest}/turbo.pt"})}),
+        patch("transcriber.setup.whisper_model_cached", return_value=(True, target)),
+        patch("transcriber.setup.urlopen", return_value=io.BytesIO(b"bad")) as download,
+    ):
+        try:
+            setup.prepare("speech")
+        except ValueError:
+            pass
+        check("failed download preserves existing file", target.read_bytes(), b"partial")
+        download.return_value = io.BytesIO(b"complete")
+        setup.prepare("speech")
+        check("verified model installed", target.read_bytes(), b"complete")
+        setup.prepare("speech")
+        check("cached model skips the network", download.call_count, 2)
 
 subtitle_rows = [{"speaker": "Анна", "start": 3599.9999, "end": 3602.035,
                   "text": "Привет!"}]

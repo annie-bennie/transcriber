@@ -97,6 +97,9 @@ page to stop the local server. closing the tab alone leaves it running.
 the interface is in russian. pick an audio or video file, or paste a YouTube video link. choose the language and text format.
 open **Первый запуск и проверка моделей** to see the automatic device, available
 space and cached file models. checking the inventory does not download weights.
+use **Скачать** next to a missing group to download it before your first file.
+**Проверить и восстановить** checks the Whisper checksum and downloads a replacement
+if needed. the live CPU engine can require its own separate model download.
 use **Запомнить** to save defaults separately for files and live meetings in the
 results directory. links, filenames, audio device ids and consent to keep audio
 for recovery or refinement are never part of these defaults.
