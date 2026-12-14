@@ -100,12 +100,22 @@ nav{margin:16px 0}
 </section>
 <dialog id="past" aria-labelledby="pastTitle">
 <header><h2 id="pastTitle"></h2><button id="closePast" type="button">Закрыть</button></header>
-<nav><a id="pastTxt">Скачать TXT</a><a id="pastJson">Скачать JSON</a></nav>
+<nav>
+<label>Вид текста<select id="pastMode">
+<option value="original">Исходный результат</option>
+<option value="lecture">По спикерам</option>
+<option value="plain">Сплошной текст</option>
+<option value="timed">Реплики с временем</option>
+</select></label>
+<button id="copyText" type="button">Копировать текст</button>
+<a id="pastTxt">Скачать TXT</a><a id="pastJson">Исходный JSON</a></nav>
+<small id="resultStatus" role="status"></small>
 <article id="pastText" tabindex="0"></article>
 </dialog>
 <button id="quit" type="button">Завершить программу</button>
 </main>
 <script src="preferences.js?files"></script>
+<script src="results.js"></script>
 <script>
 const el = id => document.getElementById(id);
 let records = [], limit = 5;
@@ -116,13 +126,7 @@ async function openRecord(id) {
     const response = await fetch('record/' + encodeURIComponent(id));
     if (!response.ok) throw Error();
     const data = await response.json();
-    el('pastTitle').textContent = data.title;
-    el('pastText').textContent = data.text || 'Пока нет распознанных фраз.';
-    el('pastTxt').href = data.txt;
-    el('pastJson').hidden = !data.json;
-    if (data.json) el('pastJson').href = data.json;
-    el('past').showModal();
-    el('pastText').scrollTop = 0;
+    showResult(data);
   } catch {
     el('historyStatus').textContent = 'Не удалось открыть запись. Проверьте папку результатов.';
   }

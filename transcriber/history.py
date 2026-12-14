@@ -1,9 +1,39 @@
 """Metadata for browser results. Transcripts stay in their original files."""
+import json
+import math
+import re
 import secrets
 import sqlite3
 import time
 from contextlib import closing, contextmanager
 from pathlib import Path
+
+
+def segments(state, text):
+    """Only return the fields needed for reading and editing, never raw model data."""
+    if state:
+        try:
+            data = json.loads(state.read_text(encoding="utf-8"))
+            rows = [{"speaker": str(row.get("speaker") or ""), "text": str(row["text"]),
+                     "start": float(row["start"]), "end": float(row["end"])}
+                    for row in data["segments"]]
+            if all(0 <= r["start"] <= r["end"] and math.isfinite(r["end"]) for r in rows):
+                return rows
+            return []
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            return []
+    rows = []
+    for line in text.splitlines():
+        match = re.match(r"^\[(\d+):(\d\d):(\d\d)\] ([^:]+): (.*)$", line)
+        if match:
+            h, m, s, speaker, phrase = match.groups()
+            rows.append({"speaker": speaker, "text": phrase,
+                         "start": int(h) * 3600 + int(m) * 60 + int(s), "end": None})
+        elif rows:
+            rows[-1]["text"] += " " + line
+        elif line:
+            return []
+    return rows
 
 
 @contextmanager

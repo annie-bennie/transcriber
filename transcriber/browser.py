@@ -234,6 +234,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 info, report, state = next(history.entries(self.server.output, identifier))
                 info["text"] = report.read_text(encoding="utf-8")
+                info["segments"] = history.segments(state, info["text"])
             except (StopIteration, OSError, sqlite3.Error, ValueError):
                 self.send_error(404)
                 return
@@ -267,9 +268,10 @@ class Handler(BaseHTTPRequestHandler):
             self.headers_for("text/javascript")
             self.wfile.write(f"window.transcriberDefaults={json.dumps(config)};\n".encode())
             self.wfile.write(Path(__file__).with_name("preferences.js").read_bytes())
-        elif self.path == self.server.route + "capture.js":
+        elif self.path in (self.server.route + "capture.js", self.server.route + "results.js"):
             self.headers_for("text/javascript")
-            self.wfile.write(Path(__file__).with_name("capture.js").read_bytes())
+            script = Path(__file__).with_name(self.path.rsplit("/", 1)[1])
+            self.wfile.write(script.read_bytes())
         elif self.path == self.server.route + "live/readiness":
             # Polling must not compete with start or audio uploads for server.busy.
             idle = self.server.preload
