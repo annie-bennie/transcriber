@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
+from . import preferences
 from .config import MEDIA_EXTS
 from .render import write_output
 from .state import load_state, rebuild_derived, write_text_atomic
@@ -234,6 +235,14 @@ class Handler(BaseHTTPRequestHandler):
             self.headers_for("text/html; charset=utf-8")
             page = "browser.html" if self.path == self.server.route else "live.html"
             self.wfile.write(Path(__file__).with_name(page).read_bytes())
+        elif self.path in (self.server.route + "preferences.js?files",
+                           self.server.route + "preferences.js?live"):
+            mode = self.path.split("?")[1]
+            config = {"mode": mode, "keys": list(preferences.FIELDS[mode]),
+                      "values": preferences.defaults(self.server.output, mode)}
+            self.headers_for("text/javascript")
+            self.wfile.write(f"window.transcriberDefaults={json.dumps(config)};\n".encode())
+            self.wfile.write(Path(__file__).with_name("preferences.js").read_bytes())
         elif self.path == self.server.route + "capture.js":
             self.headers_for("text/javascript")
             self.wfile.write(Path(__file__).with_name("capture.js").read_bytes())
@@ -277,6 +286,19 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if self.headers.get("Origin") != self.server.origin:
             self.send_error(403)
+            return
+        if url.path in (self.server.route + "preferences/files",
+                        self.server.route + "preferences/live"):
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                if not 0 < size <= 1024:
+                    raise ValueError
+                preferences.save(self.server.output, url.path.rsplit("/", 1)[1],
+                                 json.loads(self.rfile.read(size)))
+            except (ValueError, OSError):
+                self.send_error(400)
+                return
+            self.headers_for("text/plain")
             return
         if url.path == self.server.route + "cancel":
             job = self.server.job

@@ -963,7 +963,21 @@ with TemporaryDirectory() as output:
     check("session cleanup removes the buffer", folder.exists(), False)
     check("default capture has no journal", (session.folder / ".queue.sqlite").exists(), False)
 
+from transcriber import preferences
 from transcriber.recovery import available, recover
+
+with TemporaryDirectory() as output:
+    root = Path(output)
+    options = dict(language="ru", device="cpu", profile="fast", source="both",
+                   partials=True, voices=False, recover=True, refine=True, mic="private")
+    preferences.save(root, "live", options)
+    saved = preferences.defaults(root, "live")
+    check("remember live mode", saved["source"], "both")
+    check("audio retention and device ids stay private",
+          set(saved).intersection({"mic", "refine", "recover"}), set())
+    check("file settings remain independent", preferences.defaults(root, "files"), {})
+    (root / ".transcriber-live.json").write_text("bad")
+    check("invalid preferences fall back", preferences.defaults(root, "live"), {})
 
 with TemporaryDirectory() as output:
     session = LiveSession(Mock(output=output), {"device": ["cpu"], "recover": ["1"]})

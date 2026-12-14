@@ -95,8 +95,12 @@ input[type=checkbox]{width:auto}#drafts{color:#48635e;font-style:italic;white-sp
 <label><input id="refine" type="checkbox"> Уточнить текст и спикеров после остановки</label>
 <small>Для уточнения программа временно сохранит дорожки целиком. Номера спикеров могут измениться. Исходный TXT сохранится.</small>
 <small>Слова курсивом ещё уточняются. После паузы программа завершает фразу и сохраняет её в TXT. Если пауз нет, запись делится на фрагменты по 8 секунд на CUDA и по 12 секунд на других устройствах.</small>
+<button id="saveDefaults" type="button">Запомнить настройки</button>
+<small>Сохраняются тип источника, язык, устройство обработки, модель, показ слов и различение голосов. Восстановление и уточнение включаются отдельно для каждой встречи.</small>
+<small id="savedDefaults" role="status"></small>
 </fieldset></details></form>
 </main>
+<script src="preferences.js?live"></script>
 <script>
 const el = id => document.getElementById(id);
 if (location.protocol === 'file:') {
@@ -173,6 +177,7 @@ el('source').onchange = () => {
   el('meetingBox').hidden = el('source').value === 'mic';
   el('shareHint').hidden = el('source').value === 'mic';
 };
+el('source').onchange();
 el('discover').onclick = async () => {
   let stream;
   try {
@@ -442,7 +447,8 @@ async function stop(s) {
     el('levels').replaceChildren();
     el('settings').disabled=false;
     run=null;
-    if (s.error && el('recover').checked) listUnfinished().catch(() => {});
+    if (s.session) el('recover').checked = el('refine').checked = false;
+    if (s.error) listUnfinished().catch(() => {});
     if (!s.session && el('device').value === 'auto' && el('profile').value === 'auto')
       pollModel(generation);
     else readiness('deferred');
