@@ -10,6 +10,7 @@ import time
 import wave
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import wait as wait_for_result
 from contextlib import ExitStack
 from importlib import import_module
 from importlib.util import find_spec
@@ -166,7 +167,13 @@ class LiveCPUWhisper:
         import psutil
         self.model_name = model
         self.model = None
-        threads = min(12, psutil.cpu_count(logical=False) or 1, os.cpu_count() or 1)
+        logical = os.cpu_count() or 1
+        physical = psutil.cpu_count(logical=False) or 1
+        threads = min(12, physical, logical)
+        # A single INT8 decoder can use SMT on larger hosts. Leave a quarter
+        # of logical CPUs available for capture, calls and other applications.
+        if not dual and physical >= 8 and logical >= physical * 2:
+            threads = min(12, logical * 3 // 4)
         self.workers = 2 if dual and threads >= 8 else 1
         self.threads = threads // self.workers
         self.load_lock = threading.Lock()
@@ -597,6 +604,10 @@ def handle_live(handler, action, options):
                 raise ValueError("Передача звука прервалась.")
             response = session.accept(raw, options, preview=action == "preview")
         elif action == "results":
+            # Return as soon as the oldest submitted fragment finishes, even when
+            # background tabs throttle JS timers. Bound the wait for new uploads.
+            if session.pending and options.get("follow") == ["1"]:
+                wait_for_result([session.pending[0][-1]], timeout=.15)
             response = {"rows": session.collect()}
             if time.monotonic() - session.storage_checked >= 15:
                 session.storage_checked = time.monotonic()
