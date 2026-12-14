@@ -65,6 +65,11 @@ def verify(folder):
             page.get_by_text("Настройки сохранены", exact=False).wait_for()
             page.reload()
             assert page.input_value("#lang") == "en"
+            page.fill("#search", "EXAMPLE")
+            page.locator("#records button").click()
+            page.locator("#past").wait_for()
+            assert page.inner_text("#pastText").strip() == "A: Привет."
+            page.locator("#closePast").click()
             page.locator("a[href=live]").click()
             # A silent virtual microphone exercises worklet capture without model downloads.
             page.evaluate("""() => {

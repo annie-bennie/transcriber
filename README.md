@@ -120,6 +120,12 @@ the first model downloads. each run gets its own folder under `~/Transcripts`
 (change it with `--ui --output-dir PATH`). open the finished text in the
 browser or download a copy of the TXT or JSON.
 
+**Мои записи** lists new browser results and live sessions in the current output
+directory. search by name and open a transcript without loading any models.
+the local `.transcriber.sqlite` index stores metadata and relative filenames.
+older recordings and CLI results are not scanned. open an existing JSON in
+the file picker to add a copy to the list.
+
 ### live transcription (experimental)
 
 open the live link above the file picker. select a microphone, meeting audio,

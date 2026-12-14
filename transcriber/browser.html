@@ -30,6 +30,15 @@ h2{font-size:20px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 progress{width:100%;accent-color:#08695f}
 article{white-space:pre-wrap;overflow-wrap:anywhere;max-height:46vh;overflow:auto;line-height:1.75}
 nav{margin:16px 0}
+#history summary{font-size:20px;font-weight:650;cursor:pointer}
+#search{width:100%;margin:12px 0;border:1px solid #9cafb3}
+#records button{width:100%;display:flex;gap:8px;align-items:center;justify-content:space-between;text-align:left;background:none;color:#08695f;border-top:1px solid #d5dfdf;border-radius:0;padding:14px 0;overflow-wrap:anywhere}
+#records button:hover{text-decoration:underline}
+#records small{flex-shrink:0;text-align:right}
+#past{border:1px solid #ccd8d7;border-radius:18px;width:min(760px,85vw);color:inherit;padding:22px}
+#past::backdrop{background:#10272966}
+#past article{padding:10px 0;max-height:56vh}
+@media(max-width:520px){#records button{align-items:flex-start;flex-direction:column}}
 [hidden]{display:none!important}
 </style>
 <header><b>Transcriber</b><span>● Локальная обработка</span></header>
@@ -81,11 +90,77 @@ nav{margin:16px 0}
 <p id="folder"></p>
 <article id="preview" tabindex="0" aria-label="Текст записи"></article>
 </section>
+<section id="history" hidden>
+<details open><summary>Мои записи</summary>
+<input type="search" id="search" aria-label="Поиск по названию" placeholder="Поиск по названию">
+<div id="records"></div>
+<button id="more" type="button" hidden>Показать ещё</button>
+</details>
+<small id="historyStatus" role="status"></small>
+</section>
+<dialog id="past" aria-labelledby="pastTitle">
+<header><h2 id="pastTitle"></h2><button id="closePast" type="button">Закрыть</button></header>
+<nav><a id="pastTxt">Скачать TXT</a><a id="pastJson">Скачать JSON</a></nav>
+<article id="pastText" tabindex="0"></article>
+</dialog>
 <button id="quit" type="button">Завершить программу</button>
 </main>
 <script src="preferences.js?files"></script>
 <script>
 const el = id => document.getElementById(id);
+let records = [], limit = 5;
+const kinds = {file:'Файл', youtube:'YouTube', live:'Вживую', refined:'Уточнено', recovered:'Восстановлено'};
+async function openRecord(id) {
+  el('historyStatus').textContent = '';
+  try {
+    const response = await fetch('record/' + encodeURIComponent(id));
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    el('pastTitle').textContent = data.title;
+    el('pastText').textContent = data.text || 'Пока нет распознанных фраз.';
+    el('pastTxt').href = data.txt;
+    el('pastJson').hidden = !data.json;
+    if (data.json) el('pastJson').href = data.json;
+    el('past').showModal();
+    el('pastText').scrollTop = 0;
+  } catch {
+    el('historyStatus').textContent = 'Не удалось открыть запись. Проверьте папку результатов.';
+  }
+}
+el('closePast').onclick = () => el('past').close();
+function renderHistory() {
+  const term = el('search').value.trim().toLowerCase();
+  const matches = records.filter(r => r.title.toLowerCase().includes(term));
+  el('records').replaceChildren();
+  for (const record of matches.slice(0,limit)) {
+    const button = document.createElement('button');
+    const meta = document.createElement('small');
+    button.textContent = record.title;
+    meta.textContent = kinds[record.kind] + ' · ' + new Date(record.created).toLocaleString('ru', {
+      dateStyle:'short', timeStyle:'short'
+    });
+    button.append(meta);
+    button.onclick = () => openRecord(record.id);
+    el('records').append(button);
+  }
+  el('historyStatus').textContent = matches.length ? '' : 'Записей с таким названием нет.';
+  el('more').hidden = matches.length <= limit;
+}
+el('search').oninput = () => { limit = 5; renderHistory(); };
+el('more').onclick = () => { limit += 10; renderHistory(); };
+async function refreshHistory() {
+  try {
+    const response = await fetch('history');
+    if (!response.ok) throw Error();
+    records = await response.json();
+    el('history').hidden = !records.length;
+    renderHistory();
+  } catch {
+    el('history').hidden = false;
+    el('historyStatus').textContent = 'История сейчас недоступна. Файлы остаются в папке результатов.';
+  }
+}
+if (location.protocol !== 'file:') window.addEventListener('pageshow', refreshHistory);
 if (location.protocol === 'file:') {
   document.querySelector('main').hidden = true;
   el('launchHelp').hidden = false;
@@ -235,6 +310,8 @@ async function showJob(existing) {
       if (view.href) URL.revokeObjectURL(view.href);
       view.href = URL.createObjectURL(new Blob([data.result], {type:'text/plain;charset=utf-8'}));
       el('links').hidden = false;
+      if (data.record) refreshHistory();
+      else el('warning').textContent = 'Текст сохранён, но добавить его в историю не удалось.';
     }
   }
   try {
