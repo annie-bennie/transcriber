@@ -1,0 +1,38 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches: [main]
+    paths:
+      - windows/**
+      - .github/workflows/windows-installer.yml
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip wheel . --no-deps -w dist
+      - run: python windows/build.py dist
+      - name: Install into an empty folder without touching desktop shortcuts
+        run: |
+          $setup = Start-Process -FilePath "$PWD/dist/Transcriber-Setup.exe" -ArgumentList '--test-install' -Wait -PassThru -WindowStyle Hidden
+          Get-Content dist/test-install/install.log -Tail 30
+          if ($setup.ExitCode) { exit $setup.ExitCode }
+          & .\dist\test-install\env\Scripts\transcribe.exe --check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          path: dist/Transcriber-Setup.exe
+          if-no-files-found: error

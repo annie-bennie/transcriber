@@ -15,6 +15,30 @@ For the standard installation and your first recording, follow the
 `sh install.sh --cpu` on Linux. To choose another environment directory, pass
 `-Venv <path>` on Windows or `--venv <path>` on Linux.
 
+## windows setup (x64)
+
+for releases that include `Transcriber-Setup.exe`, download that asset from the
+project release page and open it. the installer is unsigned. it is not included
+in v0.9.1. choose **Установить** to install for the current user. if an nvidia
+driver is detected, setup chooses CUDA unless you tick **Только CPU**.
+
+setup includes the application wheel and uv. it downloads python 3.12 and
+the runtime dependencies, runs the environment check and adds a desktop shortcut.
+the application lives in `%LOCALAPPDATA%\Programs\Transcriber`. the installation
+log is `install.log` in that folder. the command line is still available at
+`env\Scripts\transcribe.exe` inside it. the first transcription downloads model
+weights separately. no powershell install script is required.
+
+to build from a windows x64 checkout with python and the .NET Framework compiler:
+
+```powershell
+python -m pip wheel . --no-deps -w dist
+python windows/build.py dist
+```
+
+use a clean dist directory. the installer test in GitHub Actions uses a separate
+folder and does not change desktop shortcuts.
+
 ## manual installation
 
 Use Python 3.10, 3.11 or 3.12. DiariZen requires NumPy 1.26.4.
