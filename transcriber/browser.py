@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from . import history, preferences
+from . import exports, history, preferences
 from .config import MEDIA_EXTS
 from .render import write_output
 from .state import load_state, rebuild_derived, write_text_atomic
@@ -229,6 +229,16 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.headers_for("application/json")
             self.wfile.write(json.dumps(items).encode())
+        elif self.path.startswith(self.server.route + "export/"):
+            identifier, _, extension = self.path.rsplit("/", 1)[-1].partition(".")
+            try:
+                mime, filename, content = exports.export(self.server.output, identifier,
+                                                         extension)
+            except (KeyError, StopIteration, OSError, sqlite3.Error, ValueError):
+                self.send_error(404)
+                return
+            self.headers_for(mime, filename)
+            self.wfile.write(content)
         elif self.path.startswith(self.server.route + "record/"):
             identifier = self.path.rsplit("/", 1)[-1]
             try:

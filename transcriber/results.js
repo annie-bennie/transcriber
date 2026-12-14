@@ -54,10 +54,14 @@ function showResult(data) {
   }
   mode.onchange = render;
   const editor = field('editor'), rows = field('editRows');
+  field('exports').open = false;
+  for (const link of field('exports').querySelectorAll('a'))
+    link.href = 'export/' + data.id + '.' + link.dataset.extension;
   let draft, page, dirty, saving;
   const count = 20;
   function editing(on) {
     editor.hidden = !on;
+    field('exports').hidden = on || !data.segments.length;
     preview.hidden = field('viewTools').hidden = on;
     status.textContent = '';
   }

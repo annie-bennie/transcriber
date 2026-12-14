@@ -132,6 +132,8 @@ the recording. saved corrections live in the local index, including any text
 you changed. keep the index with your recordings when moving them. the original
 TXT and JSON stay unchanged. removing a recording folder manually leaves its
 metadata and corrections in the index.
+**Экспорт с сохранёнными правками** downloads a Markdown document with one
+paragraph per speaker turn, including saved names and corrections.
 
 ### live transcription (experimental)
 
